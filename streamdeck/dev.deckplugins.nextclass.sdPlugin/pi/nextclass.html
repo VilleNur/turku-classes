@@ -28,7 +28,6 @@
 <div class="row"><label for="hold">Hold</label><select data-option id="hold"><option value="both">Next class and refresh</option><option value="next">Next class</option><option value="refresh">Refresh only</option></select></div>
 <div class="row"><label for="returnAfter">Return to next class</label><select data-option id="returnAfter"><option value="20">After 20 seconds</option><option value="5">After 5 seconds</option><option value="10">After 10 seconds</option><option value="30">After 30 seconds</option><option value="60">After 60 seconds</option><option value="120">After 120 seconds</option><option value="0">Stay on selection</option></select></div>
 <script>
-function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
 	actionInfo = JSON.parse(actionInfo);
 	const context = actionInfo.context;
@@ -57,7 +56,11 @@ function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionIn
 		if (data.event !== "sendToPropertyInspector") return;
 		const p = data.payload || {};
 		if (p.status === undefined) return;
-		$("statusText").innerHTML = esc(p.status) + (p.lastError ? "<br>Last refresh error: " + esc(p.lastError) : "") + '<br><span class="muted">todayclasses: ' + esc(p.binary) + "</span>";
+		const program = document.createElement("span");
+		program.className = "muted";
+		program.textContent = "todayclasses: " + p.binary;
+		const lines = [p.status, ...(p.lastError ? ["Last refresh error: " + p.lastError] : []), program];
+		$("statusText").replaceChildren(...lines.flatMap((line, i) => (i ? [document.createElement("br"), line] : [line])));
 	};
 }
 </script>

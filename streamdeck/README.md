@@ -8,7 +8,7 @@ don't need any of this.
 
 ## Install
 
-You need OpenDeck, Turku Classes itself ([linux/](../linux/README.md)) and Rust. The key also uses the small SDK of
+You need OpenDeck, Turku Classes itself ([linux/](../linux/README.md)) and Rust 1.89 or newer. The key also uses the small SDK of
 [Ville's OpenDeck plugins](https://github.com/VilleNur/Ville-opendeck-plugins), so clone that repository next to this one, into
 a folder called `opendeck-plugins`:
 
@@ -25,14 +25,16 @@ git clone https://github.com/VilleNur/Ville-opendeck-plugins.git opendeck-plugin
 turku-classes/streamdeck/install.sh
 ```
 
+The key was last tested with commit `d11e562` of opendeck-plugins, which GitHub's own tests use too. If the build says that `Cargo.lock` needs
+to be updated, the SDK there is a newer version: run `git checkout d11e562` in `opendeck-plugins`.
+
 Restart OpenDeck the first time, so that **Next Class** appears in its action list, and drag it onto a key or a dial. Run
 the script again after an update; that doesn't need a restart. `install.sh --no-load` leaves the running OpenDeck alone.
 
 ## Use
 
 It reads the same timetable as the Turku Classes widget by running `todayclasses agenda --json`. It shows only the calendars marked
-as *My classes*. Hidden and added courses carry over, and the timetable still refreshes itself every 15 minutes. The calendar link is set in Turku Classes, for
-example with `todayclasses set-url '…'`. When there is nothing to show (no link, no upcoming classes, or
+as *My classes*. Hidden and added courses carry over, and the timetable still refreshes itself every 15 minutes. The calendar link is set in Turku Classes. When there is nothing to show (no link, no upcoming classes, or
 Turku Classes not installed), the key shows only the logo (the orange). Its settings say why.
 
 - **Top line:** *in 25 min*, then *Now · 45 min left* (only *1 h 10 min left* when it is long) with a progress bar during the class, and the day and time for later ones: *Today 10:15–12*, *Thu 10:15–12* or, from a week ahead, *Fri 15.1. 10:15*. The end is left out when the text would be too small. Its default colours are amber for today, blue for tomorrow, coral when the class starts soon (15 minutes, unless you choose otherwise), mint during the class and light blue for later days.

@@ -6,9 +6,13 @@
 //! next one again, hold/long-touch as on the key.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::ffi::OsString;
+use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use deck_sdk::{Deck, EventExt, svg_data_uri, xml_escape};
@@ -93,7 +97,8 @@ struct App {
     instances: HashMap<String, Instance>,
     agenda: Option<Agenda>,
     error: Option<String>,
-    fetching: bool,
+    /// How many reads have been asked for and not answered yet.
+    reads: usize,
     last_fetch: Option<Instant>,
     /// What the last read was based on; see [`source_signature`].
     last_source: Option<Vec<u128>>,
@@ -136,30 +141,42 @@ fn rfc3339_utc(ts: i64) -> String {
 
 // ---------- talking to todayclasses ----------
 
+fn is_program(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// The program that linux/install.sh installs, as in the Plasma widget, or else another one on PATH.
+fn find_in(home: &Path, path: Option<OsString>) -> Option<PathBuf> {
+    let own = [home.join(".local/bin"), home.join(".cargo/bin")];
+    let others = path.map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect::<Vec<_>>()).unwrap_or_default();
+    own.into_iter().chain(others).map(|d| d.join("todayclasses")).find(|p| is_program(p))
+}
+
 fn find_binary() -> Option<PathBuf> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    // OpenDeck may be started without ~/.local/bin on PATH.
-    dirs.push(PathBuf::from(format!("{home}/.local/bin")));
-    dirs.push(PathBuf::from(format!("{home}/.cargo/bin")));
-    dirs.into_iter().map(|d| d.join("todayclasses")).find(|p| p.is_file())
+    find_in(&PathBuf::from(std::env::var_os("HOME").unwrap_or_default()), std::env::var_os("PATH"))
+}
+
+/// The files that `todayclasses agenda` reads, found the same way as it does.
+fn source_files(var: impl Fn(&str) -> Option<OsString>) -> [PathBuf; 4] {
+    let set = |name: &str| var(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let dir = |name: &str, fallback: &str| match set("TODAYCLASSES_HOME") {
+        Some(all) => all,
+        None => set(name).unwrap_or_else(|| set("HOME").unwrap_or_default().join(fallback)).join("todayclasses"),
+    };
+    [
+        dir("XDG_CACHE_HOME", ".cache").join("calendar.json"),
+        dir("XDG_DATA_HOME", ".local/share").join("hidden.json"),
+        dir("XDG_DATA_HOME", ".local/share").join("added.json"),
+        dir("XDG_CONFIG_HOME", ".config").join("config.toml"),
+    ]
 }
 
 /// Modification times of everything `todayclasses agenda` reads, plus today's
 /// date. When this is unchanged, its output is too (apart from the clock,
 /// which this plugin applies itself).
 fn source_signature() -> Vec<u128> {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    let dir = |var: &str, fallback: &str| std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| home.join(fallback));
-    let files = [
-        dir("XDG_CACHE_HOME", ".cache").join("todayclasses/calendar.json"),
-        dir("XDG_DATA_HOME", ".local/share").join("todayclasses/hidden.json"),
-        dir("XDG_DATA_HOME", ".local/share").join("todayclasses/added.json"),
-        dir("XDG_CONFIG_HOME", ".config").join("todayclasses/config.toml"),
-        find_binary().unwrap_or_default(),
-    ];
+    let files = source_files(|name| std::env::var_os(name)).into_iter().chain([find_binary().unwrap_or_default()]);
     let mut sig: Vec<u128> = files
-        .iter()
         .map(|f| {
             std::fs::metadata(f)
                 .and_then(|m| m.modified())
@@ -172,14 +189,46 @@ fn source_signature() -> Vec<u128> {
     sig
 }
 
-fn todayclasses(args: &[&str]) -> Result<std::process::Output, String> {
+/// Longest time for Turku Classes to answer: it may download several calendars and course pages.
+const ONLINE: Duration = Duration::from_secs(120);
+const OFFLINE: Duration = Duration::from_secs(10);
+
+/// Runs a program, but stops it when it isn't ready in `time`: a read that never ends would
+/// otherwise keep the key from ever being updated again.
+fn output_within(cmd: &mut Command, time: Duration) -> Result<Output, String> {
+    fn read(mut from: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = from.read_to_end(&mut bytes);
+            bytes
+        })
+    }
+    let failed = |e| format!("could not run todayclasses: {e}");
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(failed)?;
+    let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else { return Err("could not run todayclasses".into()) };
+    let (out, err) = (read(out), read(err));
+    let began = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().map_err(failed)? {
+            return Ok(Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() });
+        }
+        if began.elapsed() >= time {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("todayclasses took too long and was stopped".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn todayclasses(args: &[&str]) -> Result<Output, String> {
     let bin = find_binary().ok_or("todayclasses is not installed")?;
     let mut cmd = Command::new(bin);
-    cmd.args(args).stdin(Stdio::null());
+    cmd.args(args);
     if std::env::var("NEXTCLASS_NOW").is_ok() && args.first() == Some(&"agenda") {
         cmd.args(["--now", &rfc3339_utc(now_ts())]);
     }
-    cmd.output().map_err(|e| format!("could not run todayclasses: {e}"))
+    output_within(&mut cmd, if args.contains(&"--offline") { OFFLINE } else { ONLINE })
 }
 
 fn fetch(refresh: bool) -> Result<Agenda, String> {
@@ -190,12 +239,22 @@ fn fetch(refresh: bool) -> Result<Agenda, String> {
 }
 
 fn read_agenda(more: &[&str]) -> Result<Agenda, String> {
-    let out = todayclasses(&[&["agenda", "--json", "--days", "5"], more].concat())?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    parse_output(&todayclasses(&[&["agenda", "--json", "--days", "5"], more].concat())?)
+}
+
+fn parse_output(out: &Output) -> Result<Agenda, String> {
+    let v: Option<Value> = serde_json::from_slice(&out.stdout).ok();
+    // With --json also an error is JSON.
+    if let Some(e) = v.as_ref().and_then(|v| v["error"].as_str()) {
+        return Err(e.to_string());
     }
-    let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("todayclasses output: {e}"))?;
-    Ok(parse_agenda(&v))
+    match v {
+        Some(v) if out.status.success() => Ok(parse_agenda(&v)),
+        _ => {
+            let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Err(if said.is_empty() { "todayclasses gave no proper answer".into() } else { said })
+        }
+    }
 }
 
 fn parse_agenda(v: &Value) -> Agenda {
@@ -781,15 +840,21 @@ impl App {
     }
 
     fn request(&mut self, refresh: bool) {
-        if self.fetching && !refresh {
+        if self.reads > 0 && !refresh {
             return;
         }
         if refresh {
             self.woke_at = None; // someone asked, so show it if this fails
         }
-        self.fetching = true;
         self.last_fetch = Some(Instant::now());
-        let _ = self.jobs.send(Job::Fetch { refresh });
+        self.ask(Job::Fetch { refresh });
+    }
+
+    /// The reads run one after another, so one that is ready doesn't mean that all are.
+    fn ask(&mut self, job: Job) {
+        if self.jobs.send(job).is_ok() {
+            self.reads += 1;
+        }
     }
 
     fn upcoming_count(&self) -> usize {
@@ -832,7 +897,7 @@ impl App {
 
     /// Take in what a read gave.
     fn receive(&mut self, result: Result<Agenda, String>, refreshed: bool) {
-        self.fetching = false;
+        self.reads = self.reads.saturating_sub(1);
         match result {
             Ok(a) => {
                 self.agenda = Some(a);
@@ -974,8 +1039,7 @@ impl App {
                 self.woke_at = Some(Instant::now());
                 self.last_fetch = None; // `tick` downloads after WAKE_WAIT
                 // "Tomorrow" may be today by now, and that needs no network.
-                self.fetching = true;
-                let _ = self.jobs.send(Job::Saved);
+                self.ask(Job::Saved);
             }
             _ => {}
         }
@@ -996,7 +1060,7 @@ impl App {
         let changed = self.last_source.as_ref() != Some(&source);
         let every = if self.failed() { FETCH_EVERY } else { SAFETY_REFETCH };
         // Not while a read is running: `request` would skip it, and the change would count as seen.
-        if !self.fetching && !self.woke_within(WAKE_WAIT) && (changed || self.last_fetch.is_none_or(|t| t.elapsed() >= every)) {
+        if self.reads == 0 && !self.woke_within(WAKE_WAIT) && (changed || self.last_fetch.is_none_or(|t| t.elapsed() >= every)) {
             self.last_source = Some(source);
             self.request(false);
         }
@@ -1049,7 +1113,7 @@ fn main() {
         std::thread::spawn(move || worker(job_rx, tx));
     }
 
-    let mut app = App { deck, jobs: job_tx, instances: HashMap::new(), agenda: None, error: None, fetching: false, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+    let mut app = App { deck, jobs: job_tx, instances: HashMap::new(), agenda: None, error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
     let mut last_tick = Instant::now();
     let mut last_pulse = Instant::now();
     loop {
@@ -1158,7 +1222,7 @@ mod tests {
                     let settings = json!({"time": time, "room": room});
                     let c = Class { far, room: "Agora XX".into(), start_ts: now_ts() + before, end_ts: now_ts() + before + 6300, ..c.clone() };
                     let (deck, _sent) = Deck::unconnected();
-                    let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes: vec![c], last_error: None }), error: None, fetching: false, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+                    let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes: vec![c], last_error: None }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
                     app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": settings}}));
                     assert_eq!(render_key(&app, &app.instances["k"]).matches("10:15").count(), 1, "{settings}, {before}");
                     assert_eq!(render_strip(&app, &app.instances["k"]).to_string().matches("10:15").count(), 1, "strip, {settings}, {before}");
@@ -1212,7 +1276,7 @@ mod tests {
                 let (deck, _sent) = Deck::unconnected();
                 let (jobs, asked) = mpsc::channel();
                 let classes = (1..5).map(|i| class(now_ts() + i * 86400, now_ts() + i * 86400 + 3600)).collect();
-                let mut app = App { deck, jobs, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: None }), error: None, fetching: false, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+                let mut app = App { deck, jobs, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: None }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
                 let send = |app: &mut App, event: &str| app.handle_deck(json!({"event": event, "context": "k", "payload": {"controller": controller, "settings": setting, "hold": true}}));
                 send(&mut app, "willAppear");
                 app.instances.get_mut("k").unwrap().index = 2;
@@ -1232,7 +1296,7 @@ mod tests {
             let (deck, _sent) = Deck::unconnected();
             let (jobs, asked) = mpsc::channel();
             let classes = (1..5).map(|i| class(now_ts() + i * 86400, now_ts() + i * 86400 + 3600)).collect();
-            let mut app = App { deck, jobs, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: None }), error: None, fetching: false, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+            let mut app = App { deck, jobs, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: None }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
             let send = |app: &mut App, event: &str| app.handle_deck(json!({"event": event, "context": "k", "payload": {"settings": {}}}));
             send(&mut app, "willAppear");
             app.instances.get_mut("k").unwrap().index = 2;
@@ -1258,7 +1322,7 @@ mod tests {
     fn a_refresh_is_answered_when_it_is_done() {
         for (last_error, answer) in [(None, "showOk"), (Some("offline".to_string()), "showAlert")] {
             let (deck, sent) = Deck::unconnected();
-            let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: None, error: None, fetching: false, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+            let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: None, error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
             app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": {}}}));
             let answers = || sent.try_iter().map(|m| format!("{m:?}")).filter(|m| m.contains("showOk") || m.contains("showAlert")).collect::<Vec<_>>();
             app.hold("k");
@@ -1289,7 +1353,7 @@ mod tests {
                     instances: HashMap::new(),
                     agenda: Some(Agenda { has_source: true, classes: (0..12).map(|i| named(now_ts() + 86400 + i * 3600)).collect(), last_error: stale.then(|| "offline".into()) }),
                     error: None,
-                    fetching: false,
+                    reads: 0,
                     last_fetch: None,
                     last_source: None,
                     woke_at: None,
@@ -1338,7 +1402,7 @@ mod tests {
             instances: HashMap::new(),
             agenda: Some(Agenda { last_error: None, ..failed.clone() }),
             error: None,
-            fetching: false,
+            reads: 0,
             last_fetch: Some(Instant::now()),
             last_source: Some(source_signature()),
             woke_at: None,
@@ -1348,7 +1412,7 @@ mod tests {
         app.tick();
         app.handle_deck(json!({"event": "systemDidWakeUp"}));
         assert_eq!(reads(), [false], "the saved timetable first");
-        app.fetching = false;
+        app.reads = 0;
         app.last_source = None; // a new day is no reason to hurry either
         app.tick();
         assert_eq!(reads(), Vec::<bool>::new());
@@ -1357,7 +1421,7 @@ mod tests {
         assert_eq!(reads(), [true]);
 
         // A failure shows only when it lasts, and is tried again after a minute.
-        app.fetching = false;
+        app.reads = 0;
         app.agenda = Some(failed);
         app.last_source = Some(source_signature());
         assert!(!app.stale());
@@ -1392,7 +1456,7 @@ mod tests {
             instances: HashMap::new(),
             agenda: Some(Agenda { has_source: true, classes, last_error: None }),
             error: None,
-            fetching: false,
+            reads: 0,
             last_fetch: None,
             last_source: None,
             woke_at: None,
@@ -1445,6 +1509,72 @@ mod tests {
         let a = source_signature();
         assert_eq!(a.len(), 6);
         assert_eq!(a, source_signature());
+    }
+
+    #[test]
+    fn the_files_are_found_like_todayclasses_does() {
+        let files = |vars: &[(&str, &str)]| source_files(|name| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.into())).map(|p| p.display().to_string());
+        let usual = ["/h/.cache/todayclasses/calendar.json", "/h/.local/share/todayclasses/hidden.json", "/h/.local/share/todayclasses/added.json", "/h/.config/todayclasses/config.toml"];
+        assert_eq!(files(&[("HOME", "/h")]), usual);
+        // Empty means not set.
+        assert_eq!(files(&[("HOME", "/h"), ("XDG_CACHE_HOME", ""), ("XDG_CONFIG_HOME", ""), ("TODAYCLASSES_HOME", "")]), usual);
+        assert_eq!(files(&[("HOME", "/h"), ("XDG_CACHE_HOME", "/c")])[0], "/c/todayclasses/calendar.json");
+        assert_eq!(files(&[("HOME", "/h"), ("XDG_CACHE_HOME", "/c"), ("TODAYCLASSES_HOME", "/t")]), ["/t/calendar.json", "/t/hidden.json", "/t/added.json", "/t/config.toml"]);
+    }
+
+    #[test]
+    fn the_installed_program_comes_first() {
+        let dir = std::env::temp_dir().join(format!("nextclass-find-{}", std::process::id()));
+        let program = |at: &str, mode| {
+            let f = dir.join(at).join("todayclasses");
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(&f, "").unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(mode)).unwrap();
+            f
+        };
+        let other = program("other", 0o755);
+        let find = || find_in(&dir, Some(dir.join("other").into_os_string()));
+        assert_eq!(find(), Some(other.clone()));
+        program(".local/bin", 0o644); // not a program
+        assert_eq!(find(), Some(other));
+        let own = program(".local/bin", 0o755);
+        assert_eq!(find(), Some(own));
+        assert_eq!(find_in(&dir.join("empty"), Some("other:.".into())), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_hanging_program_is_stopped() {
+        let sh = |script: &str, ms| output_within(Command::new("/bin/sh").args(["-c", script]), Duration::from_millis(ms));
+        let began = Instant::now();
+        assert!(sh("exec sleep 30", 200).unwrap_err().contains("took too long"));
+        assert!(began.elapsed() < Duration::from_secs(5));
+        // More than fits in a pipe.
+        assert_eq!(sh("head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2", 20_000).unwrap().stdout.len(), 300_000);
+        assert!(output_within(&mut Command::new("/nowhere/x"), OFFLINE).unwrap_err().starts_with("could not run"));
+        // What went wrong is said in JSON, on the other output than usual.
+        let said = |script: &str| parse_output(&sh(script, 20_000).unwrap()).unwrap_err();
+        assert_eq!(said(r#"echo '{"error":"config.toml is not valid"}'; exit 1"#), "config.toml is not valid");
+        assert_eq!(said("echo broken >&2; exit 1"), "broken");
+        assert_eq!(said("echo '{'"), "todayclasses gave no proper answer");
+    }
+
+    #[test]
+    fn every_read_is_waited_for() {
+        let (deck, _sent) = Deck::unconnected();
+        let (jobs, asked) = mpsc::channel();
+        let mut app = App { deck, jobs, instances: HashMap::new(), agenda: None, error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+        app.handle_deck(json!({"event": "systemDidWakeUp"}));
+        app.request(true);
+        app.woke_at = None;
+        assert_eq!(asked.try_iter().count(), 2);
+        app.receive(Ok(Agenda::default()), false);
+        app.last_source = None; // something changed, while the refresh is still running
+        app.tick();
+        assert_eq!(asked.try_iter().count(), 0);
+        app.receive(Ok(Agenda::default()), true);
+        app.tick();
+        assert_eq!(asked.try_iter().count(), 1);
     }
 
     #[test]

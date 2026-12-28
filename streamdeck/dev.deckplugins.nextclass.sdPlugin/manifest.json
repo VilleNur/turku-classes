@@ -2,7 +2,7 @@
 	"Name": "Next Class",
 	"Description": "Your current or next class with a live countdown, room and progress, from the Turku Classes timetable.",
 	"Author": "deckplugins",
-	"Version": "1.4.0",
+	"Version": "1.5.0",
 	"CodePaths": {
 		"x86_64-unknown-linux-gnu": "x86_64-unknown-linux-gnu/bin/opendeck-nextclass"
 	},

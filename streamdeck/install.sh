@@ -15,7 +15,11 @@ if [[ ! -f ../../opendeck-plugins/sdk/Cargo.toml ]]; then
     exit 1
 fi
 
-cargo build --release
+cargo build --release --locked || {
+    echo "Building failed, so nothing was installed or changed. If it says that Cargo.lock needs to be updated, the" >&2
+    echo "opendeck-plugins folder has another version than this key was tested with: see README.md." >&2
+    exit 1
+}
 rm -rf "${dest:?}"
 mkdir -p "$(dirname "$dest")"
 cp -r "$id" "$dest"
