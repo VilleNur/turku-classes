@@ -170,6 +170,11 @@ What this means for you:
   cancelled classes and the change to summer time, but the code hasn't been independently reviewed.
 - **The reasons are written down.** [REBUILD.md](REBUILD.md) tells what was decided and why, and what didn't work.
 
+## Found a bug?
+
+[Bug reports](https://github.com/VilleNur/turku-classes/issues) are welcome, but code contributions are not: this is a one-person project.
+**Leave your calendar link and other private details out,** because reports are public. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## What is in this repository
 
 | Path | What it is |

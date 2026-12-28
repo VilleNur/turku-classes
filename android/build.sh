@@ -45,7 +45,10 @@ if [[ ${1:-} == release ]]; then
     cp $apk "$file"
     last=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
     notes=$(if [[ $last ]]; then git log --format='- %s' "$last..HEAD"; else echo "First release of the phone app."; fi)
-    repo=$(git remote get-url "$remote")
+    repo=$(git remote get-url "$remote") page=${repo%.git}
+    notes+="
+
+**Install on Android 12 or newer:** add \`$page\` in [Obtainium](https://github.com/ImranR98/Obtainium), which also offers updates, or download the \`.apk\` file below and open it. Steps are in the [Android guide]($page/blob/main/android/README.md#install-and-update)."
     printf '\n%s\n\nRelease %s with %s to %s?\n' "$notes" "$tag" "$(basename "$file")" "$repo"
     read -rp "Everyone who can see that repository can download it. [y/N] " yes
     [[ $yes == [Yy]* ]] || stop "Nothing was published."
