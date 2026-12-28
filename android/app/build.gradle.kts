@@ -10,7 +10,7 @@ val version3 = Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)"""").find(file("../.
 
 // ./build.sh test: a second app beside the real one, with its own settings and never the release key.
 val testApp = project.hasProperty("testApp")
-// Where the release key and its password are: outside the repository, see README.md. Without it the
+// Where the release key and its password are: outside the repository. Without it the
 // app is signed with this computer's own automatic key, which is enough for one's own phone.
 val signing = Properties().apply {
     val file = File(System.getenv("TURKU_CLASSES_SIGNING") ?: "${System.getProperty("user.home")}/.config/turku-classes-signing/keystore.properties")

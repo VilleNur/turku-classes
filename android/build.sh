@@ -50,7 +50,7 @@ if [[ ${1:-} == install ]]; then
     "$ANDROID_HOME/platform-tools/adb" install -r $apk || stop "Not installed; the app on the phone is as it was. If it says INSTALL_FAILED_UPDATE_INCOMPATIBLE,
 that app was signed with another key. Removing it deletes its calendar links and settings."
 fi
-if [[ ${1:-} == release && $cert != "$release_cert" ]]; then stop "This is not signed with the release key, so nobody could update to it. See \"The release key\" in README.md."; fi
+if [[ ${1:-} == release && $cert != "$release_cert" ]]; then stop "This is not signed with the release key, so nobody could update to it."; fi
 if [[ ${1:-} == release ]]; then
     file=build/turku-classes-$version.apk
     cp $apk "$file"

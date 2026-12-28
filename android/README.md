@@ -54,10 +54,5 @@ versions yourself.
   alarms can also be forbidden: reminders may then be late, and Settings says that too.
 - What a release says on GitHub comes from `docs/releases/<version>.md`, or without that file from the commit messages.
 - The library versions are exact, Gradle itself is checked against a fixed checksum, and Rust builds exactly what `Cargo.lock` says.
-
-## The release key
-
-Releases are signed with one key, which changed in version 3.1. It is kept outside this repository: the build reads
-`~/.config/turku-classes-signing/keystore.properties`, or the file named in `TURKU_CLASSES_SIGNING`, with the lines `storeFile` (full path),
-`storePassword`, `keyAlias` and `keyPassword`. Building for your own phone works without it. `build.sh release` compares the app's certificate
-with `release_cert` and stops if it is another one. The test app never uses this key.
+- Releases are signed with a key that is kept outside this repository. It changed in version 3.1. You don't need it to build the app for
+  your own phone.
