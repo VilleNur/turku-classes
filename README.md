@@ -91,8 +91,8 @@ when the phone is asleep. It doesn't need a computer.
 
 It isn't in the Play Store or F-Droid. [Obtainium](https://github.com/ImranR98/Obtainium), a free app that installs other
 apps straight from GitHub, installs it from here and offers the updates: add
-`https://github.com/VilleNur/turku-classes` there and press *Install*. The [Android guide](android/README.md) has the
-steps, and how to build the app yourself.
+`https://github.com/VilleNur/turku-classes` there and press *Install*. The
+[Android guide](android/README.md#install-and-update) has the steps, also for installing Obtainium.
 
 ## Stream Deck (OpenDeck)
 
