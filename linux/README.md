@@ -1,4 +1,4 @@
-# Turku Classes 3.0 for Linux (KDE Plasma 6)
+# Turku Classes for Linux (KDE Plasma 6)
 
 Your upcoming classes from your calendar links, in the system tray, on the
 desktop, and in the terminal. This is a rewrite of the [Windows app (v1.20)](../docs/windows-1.20.md) in two parts:
@@ -13,7 +13,7 @@ desktop, and in the terminal. This is a rewrite of the [Windows app (v1.20)](../
 ## Install
 
 ```bash
-sudo pacman -S rust      # once
+sudo pacman -S rust      # once; 1.89 or newer
 ./install.sh             # builds and installs for your user; no root needed
 ```
 
@@ -27,7 +27,7 @@ Then:
   You can use it in the tray and on the desktop at the same time.
 - **Set up:** right-click the widget, choose *Configure*, open *Timetable*, paste the
   calendar link and click *Save link*. It is tried first, and saved only if it works. Or from a terminal:
-  `todayclasses set-url 'https://…'`
+  `todayclasses set-url`, which asks for the link
 
 `./uninstall.sh` removes everything. `./uninstall.sh --purge` also deletes your
 link, cache and hidden-course list.
@@ -96,8 +96,8 @@ todayclasses --days 5     up to five teaching days
 todayclasses next         one line, e.g. "in 25 min 10:15 Linear Algebra · AUR-C104"
 todayclasses courses      all courses; hide/show <TITLE> to toggle
 todayclasses status       the calendars with their ids, last update and last error
-todayclasses add-calendar 'https://…' --name Partner --colour violet --mine no
-todayclasses set-calendar 2 --name "Turku AMK"      (also --link; the id added means your added courses)
+todayclasses add-calendar --name Partner --colour violet --mine no      (asks for the link)
+todayclasses set-calendar 2 --name "Turku AMK"      (--link - asks for a new link; the id added means your added courses)
 todayclasses remove-calendar 2
 todayclasses refresh      download now
 
@@ -109,6 +109,9 @@ todayclasses remove <ID or NAME>
 todayclasses changes      what changed during the last week
 todayclasses export       code with hidden and added courses; import reads it
 ```
+
+The calendar link is asked for and not written in the command, because commands stay in the shell's history. If a course name begins
+with `--`, put `--` before it: `todayclasses hide -- "--name"`.
 
 For example, add `todayclasses` to `~/.config/fish/config.fish` inside `if status is-interactive`
 to see your day whenever a terminal opens.
@@ -126,7 +129,8 @@ to see your day whenever a terminal opens.
   *As high as the classes need* lets it grow up to the screen height.
 - The calendars refresh every 15 minutes. A failed refresh is retried after
   one minute, and the timetable refreshes shortly after the laptop wakes.
-  A failed download never discards the timetable you already have. A calendar that
+  A failed download never discards the timetable you already have. If some entries of a
+  calendar can't be read, the others are updated and an orange line says that something may be missing. A calendar that
   was cut off counts as failed. One that suddenly has no classes is believed after
   a day, or at once when you refresh by hand.
 - Error messages say what went wrong (HTTP status, offline, certificate, timeout,
@@ -147,9 +151,12 @@ and add your courses again.
 | Path | What |
 | --- | --- |
 | `~/.config/todayclasses/config.toml` | calendar links with their names and colours, readable only by you (mode 600); optional `timezone = "Europe/Helsinki"` |
-| `~/.local/share/todayclasses/hidden.json` | hidden course titles of each calendar |
+| `~/.local/share/todayclasses/hidden.json` | hidden course titles of each calendar (mode 600) |
 | `~/.local/share/todayclasses/added.json` | linked and pasted courses (mode 600) |
-| `~/.cache/todayclasses/` | downloaded timetables, refresh status, changes of the last week, reminders already sent |
+| `~/.cache/todayclasses/` | downloaded timetables, refresh status, changes of the last week, reminders already sent (mode 600) |
+
+Removing or replacing a calendar also deletes its saved timetable and notices. More about privacy, removing and backups:
+[SECURITY.md](../SECURITY.md).
 
 ## Development
 

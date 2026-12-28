@@ -18,6 +18,8 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 - Up to five calendars, each with a name, a colour and "My classes". Others' classes are only shown. A link is saved only after it has worked.
 - Courses can be hidden. Added courses come from a UTU or Åbo Akademi study guide link, or a pasted timetable, and disappear after the last session.
 - A failed download never removes the timetable that is already there. A calendar without its last line (`END:VCALENDAR`) counts as failed; an empty one is believed after a day or a manual refresh. Errors never show the link: it is private.
+- When only some entries of a calendar can't be read, the rest is updated, the lost classes keep their old times and a warning is shown. They are not "removed".
+- Removing or replacing a calendar removes everything that came from it: classes, notices and reminders.
 - Repeating, skipped and moved classes, Windows time zone names and the change to summer time are all handled.
 
 ## Decisions
@@ -49,6 +51,13 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | Holding the key goes back to the next class and refreshes | Asked for. Either can be chosen alone |
 | The key has no field for the calendar link | Two places to set it would only confuse |
 | Hidden and added courses travel as a code to copy, not by automatic sync | No account or server, and it is rarely needed |
+| A new signing key for the phone app, and removing the app once (3.1, 2026-12-28) | Chosen as the simplest. Android 9 and newer could also take a new key that the old one has approved, but then both keys must be kept for good, and the app had hardly any users yet. From 3.1 on the key must never change |
+| `file://` links stay, but only ordinary files of up to 32 MB (3.1) | The tests use them, and so can someone with a downloaded calendar |
+| The widget gives a link to the program in a private file that is deleted at once (3.1) | Plasma can only start a command line, and those can be read by every program |
+| `http://` links are changed to `https://` (3.1) | The link is like a password and would travel in the open |
+| chrono, chrono-tz and rrule stay for now (looked at on 2026-12-28) | chrono and chrono-tz are no longer maintained (RUSTSEC-2026-0543 and -0555), but have no known holes. The likely successor is jiff. rrule needs chrono, so repeating classes, the part with the most difficult cases, would have to be replaced or written by hand too. Move when a hole is found, when Finland's clock rules change (they are built in chrono-tz), or when a repeat library for jiff exists |
+| No Dependabot and no Gradle verification file | Dependabot works through pull requests, which are switched off; a weekly check looks for holes in the Rust libraries instead. The verification file is thousands of lines to renew with every update, and the versions are already exact |
+| The code is not in rustfmt's style | It was written with long lines. Changing it all would hide the real changes in the history |
 
 ## What did not work
 
@@ -61,6 +70,8 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 - **Adding to the key's picture at its first `</svg>`:** the logo has one of its own, so the red "!" ended up inside it and couldn't be seen. Use the last one.
 - **Taking every release of the dial as a press:** a turn while it was pressed also jumped back to the first class. OpenDeck says `pressed: false` with every turn, so the plugin itself must remember that the dial was turned.
 
+- **Limiting only the number of repeats:** rrule counts just the dates inside the wanted time, so "every second since 2000" still ran for minutes. Limit the steps and the time too.
+- **Waiting for a program after reading its output:** a program that hangs never gets to the waiting. Read in another thread and stop the program when the time is up.
 - **Trusting that a built app says nothing about its builder:** the phone app held 223 paths with the builder's user name. `android/build.sh` now replaces them, and stops if the home folder is still found.
 
 ## Not done
@@ -69,7 +80,7 @@ Tapping a room to see it on a map. Left out on purpose: month calendar, homework
 
 ## How to check a rebuild
 
-1. `cargo test` in `core/`; `tests/fixtures/sample.ics` has the difficult cases.
+1. `cargo test` in `core/` and `android/build.sh check`; `tests/fixtures/sample.ics` has the difficult cases. GitHub runs the tests after every push (`.github/workflows/`).
 2. Use `TODAYCLASSES_HOME` for a test folder, so the real courses aren't touched.
 3. Compare a real week with the university's own calendar.
 4. Import a UTU course and one that Åbo Akademi teaches.

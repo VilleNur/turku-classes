@@ -34,7 +34,7 @@ It only shows classes. It has no homework, exam lists or month view.
 | You have | What you get | State |
 |---|---|---|
 | [**Linux**](#linux) with KDE Plasma 6 | An icon beside the clock, a desktop widget and a terminal command | In daily use |
-| [**Android**](#android) 12 or newer | An app and a home screen widget | In use, but version 3.0 is new and little tested |
+| [**Android**](#android) 12 or newer | An app and a home screen widget | In use, but new and little tested |
 | [**Stream Deck**](#stream-deck-opendeck) with OpenDeck, on Linux | A key that shows the next class; an extra for the Linux version | In daily use on one computer |
 | [**Windows**](#windows) | Nothing at the moment | An old version existed, a new one may come |
 | iPhone or Mac | Nothing | Not planned |
@@ -66,7 +66,7 @@ This version has three parts, installed together:
 - **Terminal command:** `todayclasses` prints today and the next day with classes. The project was first called
   TodayClasses, and the command kept that name.
 
-The widgets need **KDE Plasma 6**, so they don't work on GNOME and other desktops. You also need Git, Rust 1.85 or newer
+The widgets need **KDE Plasma 6**, so they don't work on GNOME and other desktops. You also need Git, Rust 1.89 or newer
 and a C compiler, because the installer builds the program on your computer. It is made and used on CachyOS, which is based
 on Arch Linux. Other distributions haven't been tried.
 
@@ -92,7 +92,8 @@ when the phone is asleep. It doesn't need a computer.
 It isn't in the Play Store or F-Droid. [Obtainium](https://github.com/ImranR98/Obtainium), a free app that installs other
 apps straight from GitHub, installs it from here and offers the updates: add
 `https://github.com/VilleNur/turku-classes` there and press *Install*. The [Android guide](android/README.md) has the
-steps, and how to build the app yourself.
+steps, and how to build the app yourself. If you have version 3.0, read there
+[how to move to 3.1](android/README.md#moving-from-30-to-31) first.
 
 ## Stream Deck (OpenDeck)
 
@@ -148,7 +149,7 @@ it is needed and then exits.
 
 **Privacy:** there is no account, server, advertising or tracking. Your links and courses stay on your own device, and a
 link is never shown in full or in error messages. The app contacts only your calendars' addresses and, for courses you add
-from a course page, the study guides.
+from a course page, the study guides, always over HTTPS. [SECURITY.md](SECURITY.md) tells what is kept, where, and how to remove it.
 
 ## How this was made
 
@@ -167,13 +168,15 @@ What this means for you:
 
 - **The app itself contains no AI** and sends nothing to one. AI was only used to make it.
 - **Mistakes are possible.** Automatic tests cover the parts that go wrong most easily, such as repeating, moved and
-  cancelled classes and the change to summer time, but the code hasn't been independently reviewed.
+  cancelled classes and the change to summer time. In December 2026 other AI programs also looked for faults, and what they
+  found was checked and fixed, but no person has reviewed the code.
 - **The reasons are written down.** [REBUILD.md](REBUILD.md) tells what was decided and why, and what didn't work.
 
 ## Found a bug?
 
 [Bug reports](https://github.com/VilleNur/turku-classes/issues) are welcome, but code contributions are not: this is a one-person project.
-**Leave your calendar link and other private details out,** because reports are public. See [CONTRIBUTING.md](CONTRIBUTING.md).
+**Leave your calendar link and other private details out,** because reports are public. See [CONTRIBUTING.md](CONTRIBUTING.md), and
+[SECURITY.md](SECURITY.md) for reporting a security problem privately.
 
 ## What is in this repository
 
@@ -183,8 +186,9 @@ What this means for you:
 | [`linux/`](linux/README.md) | The Plasma widget and the installer |
 | [`android/`](android/README.md) | The phone app and its widget |
 | [`streamdeck/`](streamdeck/README.md) | The Next Class key for OpenDeck |
-| `docs/` | Pictures, and the guide of the old Windows app |
+| `docs/` | Pictures, release notes, and the guide of the old Windows app |
 | `todayclasses-sync` | For developing on several computers: moves changes between them through Git |
+| `.github/workflows/` | Tests that GitHub runs after every change |
 | [REBUILD.md](REBUILD.md) | What the app must do, the decisions and why, and what didn't work |
 
 ## Licence

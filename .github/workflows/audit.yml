@@ -1,0 +1,25 @@
+# Looks for known security holes in the Rust libraries, every Monday and when they
+# change. GitHub writes to the owner when it fails.
+name: Security audit
+on:
+  schedule:
+    - cron: "37 5 * * 1"
+  push:
+    branches: [main]
+    paths: ["**/Cargo.toml", "**/Cargo.lock", .github/workflows/audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      # Unmaintained libraries are listed, but only real holes make it fail.
+      - run: cargo audit --file core/Cargo.lock
+      - if: ${{ !cancelled() }}
+        run: cargo audit --file streamdeck/Cargo.lock

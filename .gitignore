@@ -5,3 +5,8 @@ target/
 # Notes about one person's own computers
 /PRIVATE.md
 /.git-private-history/
+# Signing keys and their passwords belong outside this folder
+*.jks
+*.keystore
+*.p12
+keystore.properties
