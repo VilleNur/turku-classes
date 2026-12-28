@@ -4,24 +4,30 @@
 //! ~/.local/share/todayclasses/hidden.json   hidden course titles of each calendar
 //! ~/.cache/todayclasses/calendar.json   expanded sessions + refresh status of each calendar
 //! ~/.cache/todayclasses/changes.json    what changed in the last week
+//!
+//! All of it is only for the user (files 0600, folders 0700).
 
+use crate::added;
 use crate::calendars::{self, Calendar, Look};
 use crate::changes::{self, Change};
-use crate::ics::{self, Occurrence};
+use crate::ics::{self, Expanded, Occurrence, Problem, Span};
+use crate::reminders;
 use chrono::{Duration, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const REFRESH_EVERY: i64 = 15 * 60;
 pub const RETRY_AFTER: i64 = 60;
 /// A calendar that suddenly has no classes is believed after this long.
 const BELIEVE_EMPTY_AFTER: i64 = 24 * 3600;
 const LOOKAHEAD_DAYS: i64 = 200;
+const MAX_CALENDAR: u64 = 32 * 1024 * 1024;
 
 pub struct Paths {
     pub config: PathBuf,
@@ -49,27 +55,47 @@ impl Paths {
             cache: xdg("XDG_CACHE_HOME", ".cache").join("todayclasses"),
         }
     }
+
+    /// Closes files and folders of earlier versions that other users could read. Only the
+    /// program's own: a folder given with TODAYCLASSES_HOME, and links, are left as they are.
+    pub fn protect(&self) {
+        let close = |path: &Path, mode: u32| {
+            if let Ok(m) = fs::symlink_metadata(path) && !m.is_symlink() && m.permissions().mode() & 0o077 != 0 {
+                let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
+            }
+        };
+        for (dir, files) in [
+            (&self.config, &["config.toml"][..]),
+            (&self.data, &["hidden.json", "added.json"]),
+            (&self.cache, &["calendar.json", "changes.json", "notified.json", "refresh.lock", "changes.lock", "notify.lock", "added.lock", "links.lock", "config.lock"]),
+        ] {
+            if dir.ends_with("todayclasses") {
+                close(dir, 0o700);
+            }
+            files.iter().for_each(|f| close(&dir.join(f), 0o600));
+        }
+    }
 }
 
-/// Writes through a temporary file and rename, so readers never see half a file.
-pub fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<()> {
+/// Creates a folder that only the user can open. One that is already there stays as it is.
+fn create_dir(dir: &Path) -> std::io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(dir)
+}
+
+/// Writes through a temporary file and rename, so readers never see half a file. Only the user can read it.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
     let dir = path.parent().unwrap();
-    fs::create_dir_all(dir)?;
-    if private {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    create_dir(dir)?;
+    let part = (Utc::now().timestamp_micros(), std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+    let tmp = dir.join(format!(".{}.{}-{}-{}.tmp", path.file_name().unwrap().to_string_lossy(), part.0, part.1, part.2));
+    // Always a new file, so that one left behind can't lend its permissions.
+    let mut f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+    let done = f.write_all(bytes).and_then(|_| f.sync_all()).and_then(|_| fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-    let tmp = dir.join(format!(".{}.{}.tmp", path.file_name().unwrap().to_string_lossy(), std::process::id()));
-    {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(if private { 0o600 } else { 0o644 })
-            .open(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
-    fs::rename(&tmp, path)
+    done
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -104,23 +130,29 @@ impl Config {
     }
     pub fn save(&self, p: &Paths) -> Result<(), String> {
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
-        write_atomic(&p.config.join("config.toml"), text.as_bytes(), true).map_err(|e| format!("cannot save settings: {e}"))
+        write_atomic(&p.config.join("config.toml"), text.as_bytes()).map_err(|e| format!("cannot save settings: {e}"))
+    }
+    /// Changes the settings as they are now, also if another copy just saved something.
+    pub fn change<T>(p: &Paths, change: impl FnOnce(&mut Config) -> Result<T, String>) -> Result<T, String> {
+        let _guard = lock(p, "config.lock", true).ok_or("could not lock the settings")?;
+        let mut cfg = Config::load(p)?;
+        let out = change(&mut cfg)?;
+        cfg.save(p)?;
+        Ok(out)
     }
 }
 
 pub fn system_tz() -> Tz {
-    if let Ok(name) = iana_time_zone::get_timezone() {
-        if let Some(tz) = ics::resolve_tz(&name) {
+    if let Ok(name) = iana_time_zone::get_timezone()
+        && let Some(tz) = ics::resolve_tz(&name) {
             return tz;
         }
-    }
     if let Ok(link) = fs::read_link("/etc/localtime") {
         let s = link.to_string_lossy();
-        if let Some(i) = s.find("zoneinfo/") {
-            if let Some(tz) = ics::resolve_tz(&s[i + 9..]) {
+        if let Some(i) = s.find("zoneinfo/")
+            && let Some(tz) = ics::resolve_tz(&s[i + 9..]) {
                 return tz;
             }
-        }
     }
     Tz::UTC
 }
@@ -140,6 +172,9 @@ pub struct Status {
     pub last_error: Option<String>,
     #[serde(default)]
     pub skipped_events: usize,
+    /// The update worked, but not all of it could be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
     /// Since when the server has sent a calendar without classes, while saved ones remain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty_since: Option<i64>,
@@ -179,7 +214,15 @@ impl Saved {
     }
     fn save(&self, p: &Paths) -> Result<(), String> {
         let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
-        write_atomic(&p.cache.join("calendar.json"), &bytes, true).map_err(|e| format!("could not save the timetable cache: {e}"))
+        write_atomic(&p.cache.join("calendar.json"), &bytes).map_err(|e| format!("could not save the timetable cache: {e}"))
+    }
+    fn keep_only(&mut self, cfg: &Config) {
+        let links: Vec<u64> = cfg.calendars.iter().map(|c| fingerprint(&c.url)).collect();
+        self.calendars.retain(|c| links.contains(&c.url_fingerprint));
+    }
+    fn put(&mut self, cache: Cache) {
+        self.calendars.retain(|c| c.url_fingerprint != cache.url_fingerprint);
+        self.calendars.push(cache);
     }
     /// The timetable of `url`, empty if there is none.
     fn of(&self, url: &str) -> Cache {
@@ -188,13 +231,27 @@ impl Saved {
     }
 }
 
-/// Deletes the saved timetable of a removed link.
-pub fn forget(p: &Paths, url: &str) {
-    if let Some(_guard) = lock(p, "refresh.lock", true) {
-        let mut saved = Saved::load(p);
-        saved.calendars.retain(|c| c.url_fingerprint != fingerprint(url));
-        let _ = saved.save(p);
-    }
+/// Deletes what is saved of links that are no longer in the settings, after the calendar `id`
+/// was removed or got another link: timetables, change notices and the record of reminders.
+/// Waits for a running download, which could otherwise bring them back.
+pub fn forget(p: &Paths, id: &str) -> Result<(), String> {
+    let _guard = lock(p, "refresh.lock", true).ok_or("could not lock the timetable")?;
+    let cfg = Config::load(p)?;
+    let mut saved = Saved::load(p);
+    saved.keep_only(&cfg);
+    saved.save(p)?;
+    let own = cfg.calendars.iter().find(|c| c.id == id).map(|c| saved.of(&c.url).occurrences).unwrap_or_default();
+    let all = titles(p);
+    // Changes saved before version 3.1 don't say their calendar.
+    changes::keep_only(p, |c| if c.calendar.is_empty() { all.contains(&c.course) } else { c.calendar != id || own.iter().any(|o| o.title == c.course) });
+    reminders::forget(p, &all);
+    Ok(())
+}
+
+/// Every course in the saved timetables and the added ones.
+pub fn titles(p: &Paths) -> BTreeSet<String> {
+    let saved = Saved::load(p).calendars.into_iter().flat_map(|c| c.occurrences).map(|o| o.title);
+    saved.chain(added::load(p).into_iter().map(|c| c.title)).collect()
 }
 
 /// The saved timetable of every calendar, in the order of the settings.
@@ -215,24 +272,33 @@ pub fn load_hidden(p: &Paths) -> Hidden {
 
 pub fn save_hidden(p: &Paths, hidden: &Hidden) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(hidden).map_err(|e| e.to_string())?;
-    write_atomic(&p.data.join("hidden.json"), &bytes, false).map_err(|e| format!("could not save hidden courses: {e}"))
+    write_atomic(&p.data.join("hidden.json"), &bytes).map_err(|e| format!("could not save hidden courses: {e}"))
+}
+
+pub fn change_hidden(p: &Paths, change: impl FnOnce(&mut Hidden)) -> Result<(), String> {
+    let _guard = lock(p, "config.lock", true).ok_or("could not lock the settings")?;
+    let mut hidden = load_hidden(p);
+    change(&mut hidden);
+    save_hidden(p, &hidden)
 }
 
 /// Holds an exclusive lock on a file in the cache folder until dropped.
 pub struct Lock(#[allow(dead_code)] File);
 
 pub fn lock(p: &Paths, name: &str, wait: bool) -> Option<Lock> {
-    fs::create_dir_all(&p.cache).ok()?;
-    let f = OpenOptions::new().create(true).truncate(false).write(true).open(p.cache.join(name)).ok()?;
+    create_dir(&p.cache).ok()?;
+    let f = OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(p.cache.join(name)).ok()?;
     let ok = if wait { f.lock().is_ok() } else { f.try_lock().is_ok() };
     ok.then_some(Lock(f))
 }
 
+/// The link that is downloaded. A calendar link is like a password, so it is only ever sent
+/// encrypted: http:// and webcal:// become https://, also for links that were saved earlier.
 pub fn normalize_url(url: &str) -> String {
     let u = url.trim();
-    for scheme in ["webcal://", "webcals://"] {
-        if u.len() > scheme.len() && u[..scheme.len()].eq_ignore_ascii_case(scheme) {
-            return format!("https://{}", &u[scheme.len()..]);
+    for (scheme, to) in [("webcal://", "https://"), ("webcals://", "https://"), ("http://", "https://"), ("https://", "https://"), ("file://", "file://")] {
+        if u.get(..scheme.len()).is_some_and(|s| s.eq_ignore_ascii_case(scheme)) {
+            return format!("{to}{}", &u[scheme.len()..]);
         }
     }
     u.to_string()
@@ -240,7 +306,7 @@ pub fn normalize_url(url: &str) -> String {
 
 /// Host part only, for showing which link is saved without revealing its token.
 pub fn url_host(url: &str) -> String {
-    if url.starts_with("file://") {
+    if normalize_url(url).starts_with("file://") {
         return "local file".into();
     }
     let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
@@ -250,21 +316,61 @@ pub fn url_host(url: &str) -> String {
 pub fn http_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(25)))
+        .https_only(true) // also after a redirect
         .user_agent(concat!("TurkuClasses/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 }
 
-fn download(url: &str) -> Result<Vec<u8>, String> {
+fn read_file(path: &str) -> Result<Vec<u8>, String> {
+    let failed = |e| format!("cannot read the calendar file: {e}");
+    // Before opening it: a pipe or device could wait forever.
+    if !fs::metadata(path).map_err(failed)?.is_file() {
+        return Err("cannot read the calendar file: it is not an ordinary file".into());
+    }
+    let mut bytes = Vec::new();
+    File::open(path).and_then(|f| f.take(MAX_CALENDAR + 1).read_to_end(&mut bytes)).map_err(failed)?;
+    if bytes.len() as u64 > MAX_CALENDAR {
+        return Err("cannot read the calendar file: it is larger than 32 MB".into());
+    }
+    Ok(bytes)
+}
+
+/// An error text without anything that could be a part of the link, or of one it was redirected to.
+fn redact(text: &str, url: &str) -> String {
+    let host = url_host(url);
+    let secret = |w: &str| {
+        let bare = w.trim_matches(|c: char| !c.is_alphanumeric());
+        bare != host && (w.contains(['/', '?', '=', '&', '%', '@']) || (bare.len() >= 8 && bare.contains(|c: char| c.is_ascii_digit())) || (bare.len() >= 4 && url.contains(bare)))
+    };
+    let mut out: Vec<&str> = Vec::new();
+    for w in text.split_whitespace() {
+        match secret(w) {
+            true if out.last() == Some(&"<link>") => {}
+            true => out.push("<link>"),
+            false => out.push(w),
+        }
+    }
+    out.join(" ")
+}
+
+fn download(link: &str) -> Result<Vec<u8>, String> {
+    let url = &normalize_url(link);
     if let Some(path) = url.strip_prefix("file://") {
-        return fs::read(path).map_err(|e| format!("cannot read calendar file: {e}"));
+        return read_file(path);
     }
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err("the subscription link must start with https://, http:// or webcal://".into());
+    if !url.starts_with("https://") {
+        return Err("the subscription link must start with https:// or webcal://".into());
     }
+    let result = fetch(url);
+    // The settings keep such a link as it was typed.
+    let plain = link.trim_start().get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://"));
+    if plain { result.map_err(|e| format!("{e} (the link starts with http://, but only https:// is used, to keep it private)")) } else { result }
+}
+
+fn fetch(url: &str) -> Result<Vec<u8>, String> {
     let agent = http_agent();
     let host = url_host(url);
-    let redact = |s: String| s.replace(url, "<link>");
     let mut resp = agent
         .get(url)
         .header("Accept", "text/calendar, text/plain;q=0.9, */*;q=0.5")
@@ -278,10 +384,11 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
             ureq::Error::Timeout(_) => "the calendar server did not answer in time".into(),
             ureq::Error::HostNotFound => format!("cannot find {host}: offline?"),
             ureq::Error::ConnectionFailed => format!("cannot connect to {host}: offline?"),
-            ureq::Error::BadUri(_) => "the subscription link is not a valid address".into(),
-            ureq::Error::Io(io) => format!("network error: {}", redact(io.to_string())),
+            ureq::Error::BadUri(_) | ureq::Error::Http(_) => "the subscription link is not a valid address".into(),
+            ureq::Error::RequireHttpsOnly(_) => "the calendar server sent the program on to an address without encryption (http://), which is not used".into(),
+            ureq::Error::Io(io) => format!("network error: {}", redact(&io.to_string(), url)),
             other => {
-                let s = redact(other.to_string());
+                let s = redact(&other.to_string(), url);
                 if s.to_ascii_lowercase().contains("certificate") {
                     format!("certificate check failed for {host}: {s}")
                 } else {
@@ -291,9 +398,49 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
         })?;
     resp.body_mut()
         .with_config()
-        .limit(32 * 1024 * 1024)
+        .limit(MAX_CALENDAR)
         .read_to_vec()
-        .map_err(|e| format!("download interrupted: {}", redact(e.to_string())))
+        .map_err(|e| format!("download interrupted: {}", redact(&e.to_string(), url)))
+}
+
+/// Classes of entries that can't be read any more stay as they were last time: that an entry
+/// is broken doesn't mean that its class is gone.
+fn keep_unreadable(exp: &mut Expanded, old: &[Occurrence], tz: Tz) {
+    let about = |p: &Problem, o: &Occurrence| match (p.uid.is_empty() || o.uid.is_empty(), p.title.is_empty()) {
+        (false, _) => p.uid == o.uid,
+        (true, false) => p.title == o.title,
+        (true, true) => true, // it could be any
+    };
+    let there: BTreeSet<(&str, i64)> = exp.occurrences.iter().map(|o| (o.title.as_str(), o.bounds(tz).0)).collect();
+    let known: BTreeSet<&str> = exp.occurrences.iter().map(|o| o.uid.as_str()).filter(|u| !u.is_empty()).collect();
+    let mut kept: Vec<Occurrence> = Vec::new();
+    for o in old.iter().filter(|o| !there.contains(&(o.title.as_str(), o.bounds(tz).0))) {
+        let named = exp.problems.iter().any(|p| p.lost && about(p, o) && !(p.uid.is_empty() && p.title.is_empty()));
+        let any = !known.contains(o.uid.as_str()) && exp.problems.iter().any(|p| p.lost && about(p, o));
+        if named || any {
+            kept.push(o.clone());
+        }
+    }
+    // The start is known, but not the end.
+    for o in exp.occurrences.iter_mut() {
+        if let Span::Timed { start, end } = &mut o.span && start == end && exp.problems.iter().any(|p| p.title == o.title && p.uid == o.uid) {
+            let before = old.iter().filter(|x| x.title == o.title && (x.uid == o.uid || x.uid.is_empty())).find_map(|x| match x.span {
+                Span::Timed { start: s, end: e } if s == *start => Some(e),
+                _ => None,
+            });
+            *end = before.unwrap_or(*end);
+        }
+    }
+    exp.occurrences.extend(kept);
+    exp.occurrences.sort_by_cached_key(|o| (o.bounds(tz), o.title.clone()));
+}
+
+fn warning(lost: usize) -> Option<String> {
+    match lost {
+        0 => None,
+        1 => Some("1 entry of the calendar could not be read, so a class may be missing or out of date".into()),
+        n => Some(format!("{n} entries of the calendar could not be read, so classes may be missing or out of date")),
+    }
 }
 
 pub fn is_due(cache: &Cache, now: i64) -> bool {
@@ -332,7 +479,10 @@ fn update(cache: &mut Cache, url: &str, tz: Tz, force: bool, hidden: &BTreeSet<S
         }
         Ok(ics::expand(&cal, tz, now - Duration::days(1), now + Duration::days(LOOKAHEAD_DAYS)))
     });
-    let result = result.and_then(|exp| {
+    let result = result.and_then(|mut exp| {
+        if !exp.problems.is_empty() {
+            keep_unreadable(&mut exp, &cache.occurrences, tz);
+        }
         let upcoming = |list: &[Occurrence]| list.iter().any(|o| o.bounds(tz).1 > now.timestamp());
         if upcoming(&exp.occurrences) || !upcoming(&cache.occurrences) {
             return Ok(exp);
@@ -355,7 +505,8 @@ fn update(cache: &mut Cache, url: &str, tz: Tz, force: bool, hidden: &BTreeSet<S
             cache.tz = tz.name().to_string();
             cache.status.empty_since = None;
             cache.occurrences = exp.occurrences;
-            cache.status.skipped_events = exp.skipped;
+            cache.status.skipped_events = exp.problems.len();
+            cache.status.warning = warning(exp.problems.iter().filter(|p| p.lost).count());
             cache.status.last_success = Some(now.timestamp());
             cache.status.last_error = None;
         }
@@ -382,7 +533,7 @@ pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, force: bool) -> Vec<Cache> {
     }
     let hidden = load_hidden(p);
     let none = BTreeSet::new();
-    let changed: Vec<Change> = std::thread::scope(|s| {
+    let mut changed: Vec<Change> = std::thread::scope(|s| {
         let running: Vec<_> = cfg
             .calendars
             .iter()
@@ -392,14 +543,21 @@ pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, force: bool) -> Vec<Cache> {
                 let hidden = hidden.get(&c.id).unwrap_or(&none);
                 s.spawn(move || {
                     let changed = update(cache, &c.url, tz, force, hidden);
-                    if c.mine { changed } else { Vec::new() }
+                    changed.into_iter().filter(|_| c.mine).map(|x| Change { calendar: c.id.clone(), ..x }).collect::<Vec<_>>()
                 })
             })
             .collect();
         running.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
-    // Timetables of links that are no longer in the settings are left out here.
-    if let Err(e) = (Saved { calendars: caches.clone() }).save(p) {
+    // The settings may have changed meanwhile: what was removed isn't saved again.
+    let mut saved = Saved::load(p);
+    caches.iter().for_each(|c| saved.put(c.clone()));
+    if let Ok(now) = Config::load(p) {
+        saved.keep_only(&now);
+        let same = |id: &str| now.calendars.iter().find(|c| c.id == id).is_some_and(|c| c.mine && cfg.calendars.iter().any(|x| x.id == id && x.url == c.url));
+        changed.retain(|c| same(&c.calendar));
+    }
+    if let Err(e) = saved.save(p) {
         // Keep the downloaded timetables for this run even if they cannot be saved.
         caches.iter_mut().for_each(|c| c.status.last_error = Some(e.clone()));
     } else {
@@ -418,24 +576,27 @@ pub fn try_link(p: &Paths, url: &str, tz: Tz) -> Result<Cache, String> {
     }
     let _guard = lock(p, "refresh.lock", true).ok_or("could not lock the timetable")?;
     let mut saved = Saved::load(p);
-    saved.calendars.retain(|c| c.url_fingerprint != cache.url_fingerprint);
-    saved.calendars.push(cache.clone());
+    saved.put(cache.clone());
     saved.save(p)?;
     Ok(cache)
 }
 
 /// One status for all calendars: the oldest update, and every error with the calendar's name.
 pub fn overall(cfg: &Config, caches: &[Cache]) -> Status {
-    let errors: Vec<String> = cfg
-        .calendars
-        .iter()
-        .zip(caches)
-        .filter_map(|(c, k)| k.status.last_error.as_ref().map(|e| if caches.len() > 1 { format!("{}: {e}", c.name) } else { e.clone() }))
-        .collect();
+    let all = |text: fn(&Status) -> &Option<String>| {
+        let list: Vec<String> = cfg
+            .calendars
+            .iter()
+            .zip(caches)
+            .filter_map(|(c, k)| text(&k.status).as_ref().map(|e| if caches.len() > 1 { format!("{}: {e}", c.name) } else { e.clone() }))
+            .collect();
+        (!list.is_empty()).then(|| list.join("; "))
+    };
     Status {
         last_attempt: caches.iter().filter_map(|c| c.status.last_attempt).max(),
         last_success: caches.iter().map(|c| c.status.last_success).min().flatten(),
-        last_error: (!errors.is_empty()).then(|| errors.join("; ")),
+        last_error: all(|s| &s.last_error),
+        warning: all(|s| &s.warning),
         skipped_events: caches.iter().map(|c| c.status.skipped_events).sum(),
         empty_since: None,
     }
@@ -448,11 +609,12 @@ mod tests {
     #[test]
     fn a_bad_calendar_never_replaces_the_timetable() {
         let dir = std::env::temp_dir().join(format!("todayclasses-test-{}", std::process::id()));
-        let p = Paths { cache: dir.join("cache"), ..Paths::new() };
+        let p = Paths { config: dir.clone(), data: dir.clone(), cache: dir.join("cache") };
         fs::create_dir_all(&dir).unwrap();
         let feed = dir.join("feed.ics");
         let url = format!("file://{}", feed.display());
         let cfg = Config { calendars: vec![calendars::new(&[], &Look::default(), &url)], ..Config::default() };
+        cfg.save(&p).unwrap();
         let edit = |change: &dyn Fn(&mut Status)| {
             let mut saved = Saved { calendars: load_all(&p, &cfg) };
             change(&mut saved.calendars[0].status);
@@ -529,6 +691,190 @@ mod tests {
         assert_eq!(titles(&all), ["a", "b"]);
         assert!(all[0].status.last_error.is_none());
         assert!(overall(&cfg, &all).last_error.unwrap().starts_with("local file 2: cannot read"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A made-up calendar, with one hour per event: (UID, title, days from now or a broken time).
+    fn feed(dir: &Path, name: &str, events: &[(&str, &str, &str)]) -> String {
+        let f = dir.join(format!("{name}.ics"));
+        let event = |(uid, title, when): &(&str, &str, &str)| {
+            let when = when.parse().map_or(when.to_string(), |d| (Utc::now() + Duration::days(d)).format("%Y%m%dT100000Z").to_string());
+            format!("BEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{title}\r\nDTSTART:{when}\r\nDURATION:PT1H\r\nEND:VEVENT\r\n")
+        };
+        fs::write(&f, format!("BEGIN:VCALENDAR\r\n{}END:VCALENDAR\r\n", events.iter().map(event).collect::<String>())).unwrap();
+        format!("file://{}", f.display())
+    }
+    fn folder(name: &str) -> (PathBuf, Paths) {
+        let dir = std::env::temp_dir().join(format!("todayclasses-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        (dir.clone(), Paths { config: dir.clone(), data: dir.clone(), cache: dir })
+    }
+    fn shown(c: &Cache) -> String {
+        c.occurrences.iter().map(|o| o.title.as_str()).collect()
+    }
+
+    #[test]
+    fn an_unreadable_entry_is_not_a_removed_class() {
+        let (dir, p) = folder("partial");
+        let all = [("1", "A", "2"), ("2", "B", "3"), ("3", "C", "4")];
+        let cfg = Config { calendars: vec![calendars::new(&[], &Look::default(), &feed(&dir, "f", &all))], ..Config::default() };
+        cfg.save(&p).unwrap();
+        // What is shown, whether there is a warning, and the notices since the last time.
+        let get = |events: &[(&str, &str, &str)]| {
+            feed(&dir, "f", events);
+            let c = refresh(&p, &cfg, Tz::UTC, true).remove(0);
+            let news = changes::recent(&p, 0).into_iter().map(|c| c.summary).collect::<Vec<_>>().join("; ");
+            changes::keep_only(&p, |_| false);
+            assert!(c.status.last_error.is_none());
+            (shown(&c), c.status.warning.is_some(), news)
+        };
+        let out = |s: &str, w, n: &str| (s.to_string(), w, n.to_string());
+        assert_eq!(get(&all), out("ABC", false, ""));
+        // B is broken: kept, while a new class is still accepted and a real removal is told.
+        assert_eq!(get(&[all[0], ("2", "B", "broken"), all[2], ("4", "D", "5")]), out("ABCD", true, "New course: D"));
+        assert_eq!(get(&[all[0], ("2", "B", "broken"), ("4", "D", "5")]), out("ABD", true, "Course removed: C"));
+        // Again the same, all broken, readable again, and then removed.
+        assert_eq!(get(&[all[0], ("2", "B", "broken"), ("4", "D", "5")]), out("ABD", true, ""));
+        assert_eq!(get(&[("1", "A", "x"), ("2", "B", "x"), ("4", "D", "x")]), out("ABD", true, ""));
+        assert_eq!(get(&[all[0], all[1], ("4", "D", "5")]), out("ABD", false, ""));
+        assert_eq!(get(&[all[0], all[1]]), out("AB", false, "Course removed: D"));
+        // Without anything to know it by, nothing is taken for removed.
+        assert_eq!(get(&[all[0], ("", "", "x")]), out("AB", true, ""));
+        // An end that can't be read stays as it was.
+        let f = dir.join("f.ics");
+        fs::write(&f, fs::read_to_string(&f).unwrap().replace("PT1H", "soon")).unwrap();
+        let c = refresh(&p, &cfg, Tz::UTC, true).remove(0);
+        let (start, end) = c.occurrences[0].bounds(Tz::UTC);
+        assert_eq!((end - start, changes::recent(&p, 0).len()), (3600, 0));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_left_of_a_removed_calendar() {
+        let (dir, p) = folder("forget");
+        let (a, b) = (feed(&dir, "a", &[("1", "Old", "2"), ("2", "Both", "3")]), feed(&dir, "b", &[("1", "Other", "2")]));
+        for url in [&a, &b] {
+            Config::change(&p, |cfg| {
+                cfg.calendars.push(calendars::new(&cfg.calendars, &cfg.added, url));
+                Ok(())
+            }).unwrap();
+        }
+        let before = Config::load(&p).unwrap();
+        refresh(&p, &before, Tz::UTC, true);
+        feed(&dir, "a", &[("1", "Old", "4"), ("2", "Both", "5")]);
+        feed(&dir, "b", &[("1", "Other", "6")]);
+        refresh(&p, &before, Tz::UTC, true);
+        let changed = || changes::recent(&p, 0).into_iter().map(|c| c.calendar + &c.course).collect::<Vec<_>>().join(" ");
+        assert_eq!(changed(), "1Both 1Old 2Other");
+        let file = || fs::read_to_string(dir.join("calendar.json")).unwrap();
+
+        // Another link: only courses that it also has keep their changes. A link that fails changes nothing.
+        assert!(try_link(&p, "file:///nowhere.ics", Tz::UTC).is_err() && file().contains("Old"));
+        let c = feed(&dir, "c", &[("9", "New", "2"), ("2", "Both", "3")]);
+        try_link(&p, &c, Tz::UTC).unwrap();
+        Config::change(&p, |cfg| { cfg.calendars[0].url = c.clone(); Ok(()) }).unwrap();
+        forget(&p, "1").unwrap();
+        assert_eq!((file().contains("Old"), file().contains("New"), file().contains("Other"), changed().as_str()), (false, true, true, "1Both 2Other"));
+
+        // A download that began with the old settings saves nothing of the old link.
+        feed(&dir, "a", &[("1", "Old", "7")]);
+        refresh(&p, &before, Tz::UTC, true);
+        assert_eq!((file().contains("Old"), file().contains("New"), changed().contains("Old")), (false, true, false));
+
+        // Removed, and the last one too.
+        Config::change(&p, |cfg| Ok(cfg.calendars.remove(0))).unwrap();
+        forget(&p, "1").unwrap();
+        assert_eq!((file().contains("New"), file().contains("Other"), changed().as_str()), (false, true, "2Other"));
+        Config::change(&p, |cfg| Ok(cfg.calendars.remove(0))).unwrap();
+        forget(&p, "2").unwrap();
+        assert_eq!((file().as_str(), changed().as_str()), (r#"{"calendars":[]}"#, ""));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn links_are_only_sent_encrypted() {
+        for (typed, used) in [
+            (" webcal://a.fi/x?k=1 ", "https://a.fi/x?k=1"),
+            ("WebCals://a.fi/x", "https://a.fi/x"),
+            ("http://a.fi/x", "https://a.fi/x"),
+            ("HTTPS://a.fi/x", "https://a.fi/x"),
+            ("file:///a.ics", "file:///a.ics"),
+            ("wäbcal://a", "wäbcal://a"),
+        ] {
+            assert_eq!(normalize_url(typed), used);
+        }
+        assert!(download("ftp://a.fi/x").unwrap_err().contains("https://"));
+        // The program that downloads refuses it as well, so a redirect can't lead there.
+        assert!(matches!(http_agent().get("http://127.0.0.1:9/").call(), Err(ureq::Error::RequireHttpsOnly(_))));
+        // A link saved as http:// is tried encrypted; this server only speaks http.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let link = format!("http://{}/ical?token=SeCret123", server.local_addr().unwrap());
+        let got = std::thread::spawn(move || {
+            let mut first = [0u8; 1];
+            server.accept().unwrap().0.read_exact(&mut first).unwrap();
+            first[0]
+        });
+        let e = download(&link).unwrap_err();
+        assert!(e.ends_with("only https:// is used, to keep it private)") && !e.contains("SeCret"), "{e}");
+        assert_eq!(got.join().unwrap(), 0x16); // the start of an encrypted connection, not "GET"
+    }
+
+    #[test]
+    fn errors_dont_show_the_link() {
+        let url = "https://lukkarit.example.fi/ical/abcdefgh?key=SeCret123";
+        for (text, want) in [
+            ("tls: certificate for lukkarit.example.fi is not valid", "tls: certificate for lukkarit.example.fi is not valid"),
+            ("cannot open https://lukkarit.example.fi/ical/abcdefgh?key=SeCret123: refused", "cannot open <link> refused"),
+            ("moved to https://other.example.fi/x?t=OtherSecret9 (302)", "moved to <link> (302)"),
+            ("bad query key=SeCret123 here", "bad query <link> here"),
+            ("bad path 'abcdefgh'", "bad path <link>"),
+            ("token SeCret123", "token <link>"),
+        ] {
+            assert_eq!(redact(text, url), want);
+        }
+    }
+
+    #[test]
+    fn only_ordinary_files_of_a_sensible_size_are_read() {
+        let (dir, _) = folder("files");
+        let get = |f: &Path| download(&format!("file://{}", f.display()));
+        assert!(get(&dir).unwrap_err().contains("not an ordinary file"));
+        assert!(get(Path::new("/dev/zero")).unwrap_err().contains("not an ordinary file"));
+        let f = dir.join("big.ics");
+        File::create(&f).unwrap().set_len(MAX_CALENDAR + 1).unwrap();
+        assert!(get(&f).unwrap_err().contains("larger than 32 MB"));
+        File::create(&f).unwrap().set_len(MAX_CALENDAR).unwrap();
+        assert_eq!(get(&f).unwrap().len() as u64, MAX_CALENDAR);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn files_are_only_for_the_user() {
+        let (dir, _) = folder("modes");
+        let own = dir.join("todayclasses");
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let set = |p: &Path, m| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+        set(&dir, 0o755);
+        let p = Paths { config: own.clone(), data: own.clone(), cache: own.clone() };
+        save_hidden(&p, &Hidden::new()).unwrap();
+        drop(lock(&p, "refresh.lock", true));
+        assert_eq!((mode(&own), mode(&own.join("hidden.json")), mode(&own.join("refresh.lock")), mode(&dir)), (0o700, 0o600, 0o600, 0o755));
+        // As version 3.0 left them.
+        set(&own, 0o755);
+        set(&own.join("hidden.json"), 0o644);
+        fs::write(own.join("mine.txt"), "").unwrap();
+        set(&own.join("mine.txt"), 0o644);
+        p.protect();
+        assert_eq!((mode(&own), mode(&own.join("hidden.json")), mode(&own.join("mine.txt"))), (0o700, 0o600, 0o644));
+        // A folder that the user chose stays as it is, and a failed save leaves nothing behind.
+        let theirs = Paths { config: dir.clone(), data: dir.clone(), cache: dir.clone() };
+        theirs.protect();
+        save_hidden(&theirs, &Hidden::new()).unwrap();
+        assert_eq!((mode(&dir), mode(&dir.join("hidden.json"))), (0o755, 0o600));
+        fs::create_dir(own.join("busy")).unwrap();
+        fs::write(own.join("busy/x"), "").unwrap();
+        assert!(write_atomic(&own.join("busy"), b"x").is_err());
+        assert!(fs::read_dir(&own).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

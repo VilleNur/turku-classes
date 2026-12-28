@@ -3,6 +3,7 @@ mod agenda;
 mod calendars;
 mod changes;
 mod ics;
+mod reminders;
 mod rooms;
 mod store;
 mod studyguide;
@@ -10,8 +11,8 @@ mod transfer;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read};
+use std::path::Path;
 use std::process::ExitCode;
 use calendars::Calendar;
 use store::{Cache, Config, Paths};
@@ -34,12 +35,15 @@ Commands:
   export                Print a code with your hidden and added courses (never the link)
   import                Read such a code from stdin (or --text) on another device
 
-Calendars (up to 5; a link is saved only if it works, and - reads it from stdin):
-  set-url <LINK>        Set the link of the first calendar
-  add-calendar <LINK>   Add another calendar (--name, --colour, --mine)
+Calendars (up to 5; a link is saved only if it works):
+  set-url               Set the link of the first calendar
+  add-calendar          Add another calendar (--name, --colour, --mine)
   set-calendar <ID>     Change one (--link, --name, --colour, --mine); the id added
                         means the courses you added yourself (--colour, --mine)
   remove-calendar <ID>  Forget a calendar and its timetable
+                        The link is asked for, or read from stdin. Don't write it in the
+                        command: it is like a password, and commands are saved in the
+                        shell's history and shown to other programs.
 
 Added courses (besides the calendars):
   paste <NAME>          Add a timetable from stdin (or --text), one session per line:
@@ -65,16 +69,20 @@ Options:
   --colour <COLOUR>     With a calendar: none, blue, violet, green, rose or teal
   --mine <yes|no>       With a calendar: whether these are your own classes. Reminders,
                         change notices and the countdown use only those
-  --link <LINK>         With set-calendar: its new link
+  --link -              With set-calendar: ask for its new link, or read it from stdin
+  --link-file <FILE>    With set-url, add-calendar and set-calendar: read the link from
+                        this private file (mode 0600) and delete the file
   --calendar <ID>       With hide and show: only in this calendar (see status)
   --text <TEXT>         With paste: the timetable text instead of stdin
   --json                Machine-readable output
+  --                    What follows is not an option, such as a course name with -- in front
   -h, --help            This help
   -V, --version         Version
 
 The timetable refreshes itself every 15 minutes when used, and retries
 after one minute when a download fails.";
 
+#[derive(Default)]
 struct Opts {
     cmd: String,
     args: Vec<String>,
@@ -92,16 +100,26 @@ struct Opts {
     colour: Option<String>,
     mine: Option<bool>,
     link: Option<String>,
+    link_file: Option<String>,
     calendar: Option<String>,
 }
 
-fn parse_args() -> Result<Opts, String> {
-    let mut o = Opts { cmd: String::new(), args: vec![], days: None, tz: None, offline: false, notify: None, notify_changes: false, take: false, json: false, now: None, offering: None, name: None, text: None, colour: None, mine: None, link: None, calendar: None };
-    let mut it = std::env::args().skip(1);
+fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Opts, String> {
+    let mut o = Opts::default();
+    let mut plain = false;
     while let Some(a) = it.next() {
+        if plain || !a.starts_with('-') || a == "-" {
+            match a.as_str() {
+                "help" if o.cmd.is_empty() && !plain => o.cmd = a,
+                _ if o.cmd.is_empty() => o.cmd = a,
+                _ => o.args.push(a),
+            }
+            continue;
+        }
         let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
         match a.as_str() {
-            "-h" | "--help" | "help" => o.cmd = "help".into(),
+            "--" => plain = true,
+            "-h" | "--help" => o.cmd = "help".into(),
             "-V" | "--version" => o.cmd = "version".into(),
             "--json" => o.json = true,
             "--offline" => o.offline = true,
@@ -118,6 +136,7 @@ fn parse_args() -> Result<Opts, String> {
             "--text" => o.text = Some(val("--text")?),
             "--colour" => o.colour = Some(calendars::check_colour(&val("--colour")?)?),
             "--link" => o.link = Some(val("--link")?),
+            "--link-file" => o.link_file = Some(val("--link-file")?),
             "--calendar" => o.calendar = Some(val("--calendar")?),
             "--mine" => {
                 o.mine = Some(match val("--mine")?.as_str() {
@@ -133,7 +152,7 @@ fn parse_args() -> Result<Opts, String> {
             }
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ if o.cmd.is_empty() => o.cmd = a,
-            _ => o.args.push(a),
+            _ => o.args.push(a), // "- 5 op" is text
         }
     }
     if o.cmd.is_empty() {
@@ -143,7 +162,7 @@ fn parse_args() -> Result<Opts, String> {
 }
 
 fn main() -> ExitCode {
-    let o = match parse_args() {
+    let o = match parse_args(std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned())) {
         Ok(o) => o,
         Err(e) => {
             eprintln!("todayclasses: {e}\nTry todayclasses --help");
@@ -165,13 +184,14 @@ fn main() -> ExitCode {
 
 fn run(o: &Opts) -> Result<(), String> {
     let p = Paths::new();
+    p.protect();
     match o.cmd.as_str() {
         "help" => println!("{HELP}"),
         "version" => println!("todayclasses {}", env!("CARGO_PKG_VERSION")),
         "refresh" => {
             let cfg = Config::load(&p)?;
             if cfg.calendars.is_empty() {
-                return Err("no calendar link yet: todayclasses set-url <LINK>".into());
+                return Err("no calendar link yet; add one with: todayclasses set-url".into());
             }
             let tz = store::pick_tz(o.tz.as_deref(), &cfg)?;
             let caches = store::refresh(&p, &cfg, tz, true);
@@ -183,7 +203,9 @@ fn run(o: &Opts) -> Result<(), String> {
                 return Err(e);
             } else {
                 println!("Timetable updated: {sessions} sessions in the next 200 days.");
-                if st.skipped_events > 0 {
+                if let Some(w) = st.warning {
+                    println!("{w}.");
+                } else if st.skipped_events > 0 {
                     println!("{} calendar entries could not be read completely.", st.skipped_events);
                 }
             }
@@ -199,18 +221,21 @@ fn run(o: &Opts) -> Result<(), String> {
             if ids.is_empty() {
                 return Err(no_calendar(o.calendar.as_deref().unwrap_or_default()));
             }
-            let mut hidden = store::load_hidden(&p);
-            for id in ids {
-                let titles = hidden.entry(id).or_default();
-                if o.cmd == "hide" { titles.insert(title.clone()); } else { titles.remove(&title); }
+            store::change_hidden(&p, |hidden| {
+                for id in &ids {
+                    let titles = hidden.entry(id.clone()).or_default();
+                    if o.cmd == "hide" { titles.insert(title.clone()); } else { titles.remove(&title); }
+                }
+            })?;
+            if o.cmd == "hide" {
+                changes::keep_only(&p, |c| c.course != title || !ids.contains(&c.calendar));
             }
-            store::save_hidden(&p, &hidden)?;
             if o.json { println!("{}", json!({ "ok": true })) } else { println!("{} {title}", if o.cmd == "hide" { "Hidden:" } else { "Shown:" }) }
         }
         "set-url" => cmd_set_url(o, &p)?,
         "add-calendar" => {
-            let url = link_from(o.args.first())?;
-            add_calendar(o, &p, Config::load(&p)?, url)?
+            let url = link_from(o, o.args.first())?;
+            add_calendar(o, &p, url)?
         }
         "set-calendar" => cmd_set_calendar(o, &p)?,
         "remove-calendar" => cmd_remove_calendar(o, &p)?,
@@ -235,22 +260,45 @@ fn run(o: &Opts) -> Result<(), String> {
     Ok(())
 }
 
-/// A calendar link from an argument, or from stdin for "-" (then it is in no process list).
-fn link_from(arg: Option<&String>) -> Result<String, String> {
-    let raw = match arg.map(String::as_str) {
-        Some("-") | None => {
-            let mut s = String::new();
-            std::io::stdin().read_to_string(&mut s).map_err(|e| e.to_string())?;
-            s
+/// Reads the link from a file that only the user can read, and deletes the file. The widget
+/// uses this, because Plasma can start programs only with a command line, which others can see.
+/// The widget's file has a line "link=" with the link in hexadecimal, as its settings writer
+/// would change some characters.
+fn link_from_file(path: &Path) -> Result<String, String> {
+    use std::os::unix::fs::MetadataExt;
+    let failed = |e: std::io::Error| format!("cannot read the link: {e}");
+    let m = std::fs::symlink_metadata(path).map_err(failed)?;
+    if !m.is_file() || m.mode() & 0o077 != 0 || m.len() > 64 * 1024 {
+        return Err("cannot read the link: the file must be an ordinary one that only you can open (mode 0600)".into());
+    }
+    let text = std::fs::read_to_string(path);
+    std::fs::remove_file(path).map_err(|e| format!("cannot delete the file with the link: {e}"))?;
+    let text = text.map_err(failed)?;
+    let Some(hex) = text.lines().find_map(|l| l.strip_prefix("link=")) else { return Ok(text) };
+    let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()).collect();
+    bytes.and_then(|b| String::from_utf8(b).ok()).ok_or("cannot read the link: the file is damaged".into())
+}
+
+/// A calendar link from --link-file, from an argument, or for "-" and without one from stdin.
+fn link_from(o: &Opts, arg: Option<&String>) -> Result<String, String> {
+    let mut raw = String::new();
+    match (&o.link_file, arg.map(String::as_str)) {
+        (Some(file), _) => raw = link_from_file(Path::new(file))?,
+        (None, Some(u)) if u != "-" => raw = u.to_string(),
+        _ if std::io::stdin().is_terminal() => {
+            eprintln!("Paste the calendar link and press Enter:");
+            std::io::stdin().read_line(&mut raw).map_err(|e| e.to_string())?;
         }
-        Some(u) => u.to_string(),
-    };
+        _ => {
+            std::io::stdin().take(64 * 1024).read_to_string(&mut raw).map_err(|e| e.to_string())?;
+        }
+    }
     let url = store::normalize_url(&raw);
     if url.is_empty() {
         return Err("no link given".into());
     }
-    if !["https://", "http://", "file://"].iter().any(|s| url.starts_with(s)) {
-        return Err("the link must start with https://, http:// or webcal://".into());
+    if !["https://", "file://"].iter().any(|s| url.starts_with(s)) {
+        return Err("the link must start with https:// or webcal://".into());
     }
     Ok(url)
 }
@@ -273,7 +321,7 @@ fn apply_look(o: &Opts, c: &mut Calendar) -> Result<(), String> {
 
 /// Tries a link and then puts it in the settings, so that a wrong one replaces nothing.
 fn check_link(o: &Opts, p: &Paths, cfg: &Config, url: &str, id: &str) -> Result<Cache, String> {
-    if let Some(c) = cfg.calendars.iter().find(|c| c.url == url && c.id != id) {
+    if let Some(c) = cfg.calendars.iter().find(|c| store::normalize_url(&c.url) == url && c.id != id) {
         return Err(format!("{} already has this link", c.name));
     }
     store::try_link(p, url, store::pick_tz(o.tz.as_deref(), cfg)?).map_err(|e| format!("{e}. The link was not saved"))
@@ -288,66 +336,85 @@ fn say_saved(o: &Opts, c: &Calendar, cache: Option<&Cache>) {
     }
 }
 
-fn add_calendar(o: &Opts, p: &Paths, mut cfg: Config, url: String) -> Result<(), String> {
-    if cfg.calendars.len() >= calendars::MAX {
-        return Err(format!("there can be at most {} calendars; remove one first", calendars::MAX));
-    }
-    let mut c = calendars::new(&cfg.calendars, &cfg.added, &url);
-    apply_look(o, &mut c)?;
-    let cache = check_link(o, p, &cfg, &url, &c.id)?;
-    cfg.calendars.push(c.clone());
-    cfg.save(p)?;
+fn add_calendar(o: &Opts, p: &Paths, url: String) -> Result<(), String> {
+    let room = |cfg: &Config| {
+        let full = cfg.calendars.len() >= calendars::MAX;
+        if full { Err(format!("there can be at most {} calendars; remove one first", calendars::MAX)) } else { Ok(()) }
+    };
+    let cfg = Config::load(p)?;
+    room(&cfg)?;
+    apply_look(o, &mut calendars::new(&cfg.calendars, &cfg.added, &url))?;
+    let cache = check_link(o, p, &cfg, &url, "")?;
+    // The download took a while: into the settings as they are now.
+    let c = Config::change(p, |cfg| {
+        room(cfg)?;
+        let mut c = calendars::new(&cfg.calendars, &cfg.added, &url);
+        apply_look(o, &mut c)?;
+        cfg.calendars.push(c.clone());
+        Ok(c)
+    })?;
     say_saved(o, &c, Some(&cache));
     Ok(())
 }
 
 fn cmd_set_url(o: &Opts, p: &Paths) -> Result<(), String> {
-    let url = link_from(o.args.first())?;
-    let cfg = Config::load(p)?;
-    match cfg.calendars.first().map(|c| c.id.clone()) {
-        Some(id) => set_calendar(o, p, cfg, &id, Some(url)),
-        None => add_calendar(o, p, cfg, url),
+    let url = link_from(o, o.args.first())?;
+    match Config::load(p)?.calendars.first() {
+        Some(c) => set_calendar(o, p, &c.id, Some(url)),
+        None => add_calendar(o, p, url),
     }
 }
 
 fn cmd_set_calendar(o: &Opts, p: &Paths) -> Result<(), String> {
-    let id = o.args.first().ok_or("usage: todayclasses set-calendar <ID> [--link LINK] [--name NAME] [--colour COLOUR] [--mine yes|no]")?;
-    let mut cfg = Config::load(p)?;
+    let id = o.args.first().ok_or("usage: todayclasses set-calendar <ID> [--link -] [--name NAME] [--colour COLOUR] [--mine yes|no]")?;
     if id != calendars::ADDED {
-        let url = o.link.as_ref().map(|l| link_from(Some(l))).transpose()?;
-        return set_calendar(o, p, cfg, id, url);
+        let new = o.link.is_some() || o.link_file.is_some();
+        let url = new.then(|| link_from(o, o.link.as_ref())).transpose()?;
+        return set_calendar(o, p, id, url);
     }
-    cfg.added.colour = o.colour.clone().unwrap_or(cfg.added.colour);
-    cfg.added.mine = o.mine.unwrap_or(cfg.added.mine);
-    cfg.save(p)?;
+    Config::change(p, |cfg| {
+        cfg.added.colour = o.colour.clone().unwrap_or(std::mem::take(&mut cfg.added.colour));
+        cfg.added.mine = o.mine.unwrap_or(cfg.added.mine);
+        Ok(())
+    })?;
+    if o.mine == Some(false) {
+        changes::keep_only(p, |c| c.calendar != calendars::ADDED);
+    }
     if o.json { println!("{}", json!({ "ok": true })) } else { println!("Saved.") }
     Ok(())
 }
 
-fn set_calendar(o: &Opts, p: &Paths, mut cfg: Config, id: &str, url: Option<String>) -> Result<(), String> {
-    let i = cfg.calendars.iter().position(|c| c.id == id).ok_or_else(|| no_calendar(id))?;
-    let mut c = cfg.calendars[i].clone();
-    apply_look(o, &mut c)?;
+fn set_calendar(o: &Opts, p: &Paths, id: &str, url: Option<String>) -> Result<(), String> {
+    let cfg = Config::load(p)?;
+    let mut now = cfg.calendars.iter().find(|c| c.id == id).cloned().ok_or_else(|| no_calendar(id))?;
+    apply_look(o, &mut now)?;
     let cache = url.as_ref().map(|u| check_link(o, p, &cfg, u, id)).transpose()?;
-    c.url = url.unwrap_or(c.url);
-    cfg.calendars[i] = c.clone();
-    cfg.save(p)?;
+    let (c, replaced) = Config::change(p, |cfg| {
+        let c = cfg.calendars.iter_mut().find(|c| c.id == id).ok_or_else(|| no_calendar(id))?;
+        apply_look(o, c)?;
+        let replaced = url.as_ref().is_some_and(|u| *u != c.url);
+        c.url = url.unwrap_or(std::mem::take(&mut c.url));
+        Ok((c.clone(), replaced))
+    })?;
+    if replaced {
+        store::forget(p, id)?;
+    }
+    if !c.mine {
+        changes::keep_only(p, |x| x.calendar != id);
+    }
     say_saved(o, &c, cache.as_ref());
     Ok(())
 }
 
 fn cmd_remove_calendar(o: &Opts, p: &Paths) -> Result<(), String> {
     let id = o.args.first().ok_or("usage: todayclasses remove-calendar <ID>")?;
-    let mut cfg = Config::load(p)?;
-    let i = cfg.calendars.iter().position(|c| c.id == *id).ok_or_else(|| no_calendar(id))?;
-    let gone = cfg.calendars.remove(i);
-    cfg.save(p)?;
+    let gone = Config::change(p, |cfg| {
+        let i = cfg.calendars.iter().position(|c| c.id == *id).ok_or_else(|| no_calendar(id))?;
+        Ok(cfg.calendars.remove(i))
+    })?;
     // A later calendar may get the same id.
-    let mut hidden = store::load_hidden(p);
-    if hidden.remove(id).is_some() {
-        store::save_hidden(p, &hidden)?;
-    }
-    store::forget(p, &gone.url);
+    store::change_hidden(p, |hidden| { hidden.remove(id); })?;
+    store::forget(p, id)?;
     if o.json { println!("{}", json!({ "ok": true })) } else { println!("Removed {}.", gone.name) }
     Ok(())
 }
@@ -370,7 +437,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
         .calendars
         .iter()
         .zip(&caches)
-        .map(|(c, k)| json!({ "id": c.id, "name": c.name, "colour": c.colour, "mine": c.mine, "host": store::url_host(&c.url), "sessions": k.occurrences.len(), "last_success": k.status.last_success, "last_error": k.status.last_error }))
+        .map(|(c, k)| json!({ "id": c.id, "name": c.name, "colour": c.colour, "mine": c.mine, "host": store::url_host(&c.url), "sessions": k.occurrences.len(), "last_success": k.status.last_success, "last_error": k.status.last_error, "warning": k.status.warning }))
         .collect();
     let mut sources: Vec<agenda::Source> = cfg
         .calendars
@@ -400,10 +467,10 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
     let mine_days = agenda::build_days(&sources, true, now, tz, agenda::MAX_DAYS);
 
     if let Some(min) = o.notify {
-        notify_due(p, &mine_days, now, min);
+        reminders::notify_due(p, &mine_days, now, min, |summary, body| reminders::desktop_notification("--category=reminder", summary, body));
     }
     if o.notify_changes {
-        changes::announce(p, now.timestamp(), |list| list.iter().all(|n| desktop_notification("--category=calendar", &n.summary, &n.body)));
+        changes::announce(p, now.timestamp(), |list| list.iter().all(|n| reminders::desktop_notification("--category=calendar", &n.summary, &n.body)));
     }
 
     if o.json {
@@ -436,9 +503,9 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
     match o.cmd.as_str() {
         "status" => {
             println!("Time zone:  {}", tz.name());
-            let fmt = |t: Option<i64>| t.map(|t| DateTime::from_timestamp(t, 0).unwrap().with_timezone(&tz).format("%d.%m.%Y %H:%M").to_string()).unwrap_or_else(|| "never".into());
+            let fmt = |t: Option<i64>| t.map(|t| ics::at(t, tz).format("%d.%m.%Y %H:%M").to_string()).unwrap_or_else(|| "never".into());
             if cfg.calendars.is_empty() {
-                println!("Calendars:  none yet (todayclasses set-url <LINK>)");
+                println!("Calendars:  none yet (todayclasses set-url)");
             }
             let look = |colour: &str, mine: bool| format!("{}{}", if colour.is_empty() { String::new() } else { format!(", {colour}") }, if mine { "" } else { ", only shown" });
             for (c, k) in cfg.calendars.iter().zip(&calendars_json) {
@@ -446,6 +513,9 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
                 println!("    {}, updated {}, {} sessions", store::url_host(&c.url), fmt(k["last_success"].as_i64()), k["sessions"]);
                 if let Some(e) = k["last_error"].as_str() {
                     println!("    Last error: {e}");
+                }
+                if let Some(w) = k["warning"].as_str() {
+                    println!("    {w}");
                 }
             }
             if !added_list.is_empty() {
@@ -472,11 +542,13 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
         },
         _ => {
             if cfg.calendars.is_empty() && added_list.is_empty() {
-                println!("No calendar link yet. Add one with: todayclasses set-url <LINK>");
+                println!("No calendar link yet. Add one with: todayclasses set-url");
                 return Ok(());
             }
             if let Some(e) = &status.last_error {
                 eprintln!("{}", paint("33", &format!("Could not update: {e}")));
+            } else if let Some(w) = &status.warning {
+                eprintln!("{}", paint("33", w));
             }
             if days.is_empty() {
                 println!("No upcoming classes.");
@@ -516,7 +588,7 @@ fn read_stdin_or(text: &Option<String>, hint: &str) -> Result<String, String> {
 }
 
 fn fmt_day(ts: i64) -> String {
-    DateTime::from_timestamp(ts, 0).unwrap().with_timezone(&store::system_tz()).format("%d.%m.%Y").to_string()
+    ics::at(ts, store::system_tz()).format("%d.%m.%Y").to_string()
 }
 
 fn added_summary(a: &added::AddedCourse, now: i64) -> serde_json::Value {
@@ -678,6 +750,8 @@ fn cmd_remove(o: &Opts, p: &Paths) -> Result<(), String> {
     if removed == 0 {
         return Err(format!("no added course \"{key}\"; see todayclasses added"));
     }
+    let left: std::collections::BTreeSet<String> = added::load(p).into_iter().map(|c| c.title).collect();
+    changes::keep_only(p, |c| c.calendar != calendars::ADDED || left.contains(&c.course));
     if o.json { println!("{}", json!({ "ok": true, "removed": removed })) } else { println!("Removed {key}.") }
     Ok(())
 }
@@ -747,7 +821,8 @@ fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz) {
                     c.sessions = x.sessions;
                     c.check_error = None;
                     let after = added::occurrences(std::slice::from_ref(c));
-                    changed.extend(changes::compare(&before, &after, &hidden, now, i64::MAX, tz));
+                    let news = changes::compare(&before, &after, &hidden, now, i64::MAX, tz);
+                    changed.extend(news.into_iter().map(|x| changes::Change { calendar: calendars::ADDED.into(), ..x }));
                 }
                 Ok(_) => c.check_error = Some("the study guide lists no sessions now; keeping the saved ones".into()),
                 Err(e) => {
@@ -764,15 +839,6 @@ fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz) {
     }
 }
 
-/// Whether the notification was shown. Plasma reads the body as simple HTML.
-fn desktop_notification(category: &str, summary: &str, body: &str) -> bool {
-    let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    std::process::Command::new("notify-send")
-        .args(["--app-name=Turku Classes", "--icon=todayclasses", category, "--", summary, &body])
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
 fn loc(l: &str) -> String {
     if l.is_empty() { String::new() } else { format!(" · {l}") }
 }
@@ -787,42 +853,46 @@ fn relative(secs: i64) -> String {
     }
 }
 
-/// Sends one notification per class, shortly before it starts. A shared
-/// record means the tray icon and a desktop widget never both notify.
-fn notify_due(p: &Paths, days: &[agenda::Day], now: DateTime<Utc>, minutes: i64) {
-    if minutes <= 0 {
-        return;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Result<Opts, String> {
+        parse_args(list.iter().map(|s| s.to_string()))
     }
-    let now_ts = now.timestamp();
-    let due: Vec<&agenda::Item> = days
-        .iter()
-        .flat_map(|d| &d.items)
-        .filter(|i| !i.cancelled && !i.all_day && i.start_ts > now_ts && i.start_ts - now_ts <= minutes * 60)
-        .collect();
-    if due.is_empty() {
-        return;
+
+    #[test]
+    fn options_end_at_two_dashes() {
+        let o = args(&["hide", "--calendar", "1", "--", "--json", "--"]).unwrap();
+        assert_eq!((o.cmd.as_str(), o.args.join(" ").as_str(), o.json, o.calendar.as_deref()), ("hide", "--json --", false, Some("1")));
+        let o = args(&["hide", "--json", "help"]).unwrap();
+        assert_eq!((o.cmd.as_str(), o.args.len(), o.json), ("hide", 1, true));
+        assert_eq!((args(&["help"]).unwrap().cmd.as_str(), args(&["add-link", "-h"]).unwrap().cmd.as_str(), args(&[]).unwrap().cmd.as_str()), ("help", "help", "today"));
+        assert_eq!(args(&["add-calendar", "-"]).unwrap().args, ["-"]);
+        assert!(args(&["hide", "--Kurssi"]).is_err() && args(&["--name"]).is_err());
     }
-    let Some(_guard) = store::lock(p, "notify.lock", true) else { return };
-    let file = p.cache.join("notified.json");
-    let mut sent: BTreeMap<String, i64> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    sent.retain(|_, ts| *ts > now_ts - 86400);
-    let mut changed = false;
-    for i in due {
-        let key = format!("{}|{}", i.start_ts, i.title);
-        if sent.contains_key(&key) {
-            continue;
+
+    #[test]
+    fn a_link_file_is_private_and_deleted() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = std::env::temp_dir().join(format!("todayclasses-link-{}", std::process::id()));
+        let write = |text: &str, mode| {
+            let _ = std::fs::remove_file(&f);
+            std::fs::write(&f, text).unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        write("[General]\nlink=68747470733a2f2f612e666920c3a4\n", 0o600);
+        assert_eq!((link_from_file(&f), f.exists()), (Ok("https://a.fi ä".into()), false));
+        write("https://a.fi/x", 0o600);
+        assert_eq!(link_from_file(&f), Ok("https://a.fi/x".into()));
+        for damaged in ["link=6", "link=zz", "link=ää"] {
+            write(damaged, 0o600);
+            assert!(link_from_file(&f).unwrap_err().contains("damaged"));
         }
-        let summary = format!("{} {}", i.title, relative(i.start_ts - now_ts));
-        let body = format!("{}–{}{}", i.start, i.end, loc(&i.location));
-        if desktop_notification("--category=reminder", &summary, &body) {
-            sent.insert(key, i.start_ts);
-            changed = true;
-        } // otherwise the next run, a minute later, tries again
-    }
-    if changed {
-        if let Ok(bytes) = serde_json::to_vec(&sent) {
-            let _ = store::write_atomic(&file, &bytes, true);
-        }
+        // Someone else's file, or something else, is left alone.
+        write("https://a.fi/x", 0o644);
+        assert!(link_from_file(&f).is_err() && f.exists());
+        std::fs::remove_file(&f).unwrap();
+        assert!(link_from_file(&std::env::temp_dir()).is_err() && link_from_file(&f).is_err());
     }
 }
-

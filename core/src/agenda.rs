@@ -1,7 +1,7 @@
 //! Turns cached sessions into the day-by-day agenda the widget and terminal show.
 
-use crate::ics::{Occurrence, Span};
-use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use crate::ics::{Occurrence, Span, at};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -77,11 +77,11 @@ pub struct Course {
 }
 
 fn hm(ts: i64, tz: Tz) -> String {
-    tz.timestamp_opt(ts, 0).unwrap().format("%H:%M").to_string()
+    at(ts, tz).format("%H:%M").to_string()
 }
 
 fn local_date(ts: i64, tz: Tz) -> NaiveDate {
-    tz.timestamp_opt(ts, 0).unwrap().date_naive()
+    at(ts, tz).date_naive()
 }
 
 /// Adds a class to a day. The same class from another calendar becomes one with both colours.
@@ -218,13 +218,14 @@ pub fn next_item(days: &[Day]) -> Option<&Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     fn timed(title: &str, s: &str, e: &str) -> Occurrence {
         let p = |x: &str| {
             let n = chrono::NaiveDateTime::parse_from_str(x, "%Y-%m-%d %H:%M").unwrap();
             chrono_tz::Europe::Helsinki.from_local_datetime(&n).unwrap().timestamp()
         };
-        Occurrence { title: title.into(), location: "R1".into(), description: String::new(), cancelled: false, span: Span::Timed { start: p(s), end: p(e) } }
+        Occurrence { title: title.into(), location: "R1".into(), description: String::new(), cancelled: false, uid: String::new(), span: Span::Timed { start: p(s), end: p(e) } }
     }
 
     fn source(id: &str, mine: bool, colour: &str, occurrences: Vec<Occurrence>) -> Source {

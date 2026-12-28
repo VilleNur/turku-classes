@@ -45,6 +45,11 @@ pub struct AddedCourse {
     pub check_error: Option<String>,
 }
 
+/// Whether a class can have these times: it ends after it starts, before the year 4000.
+pub fn plausible(start: i64, end: i64) -> bool {
+    0 < start && start < end && end < 1 << 36
+}
+
 impl AddedCourse {
     pub fn remaining(&self, now: i64) -> usize {
         self.sessions.iter().filter(|s| s.end > now).count()
@@ -63,7 +68,7 @@ pub fn load(p: &Paths) -> Vec<AddedCourse> {
 
 pub fn save(p: &Paths, list: &[AddedCourse]) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?;
-    store::write_atomic(&p.data.join("added.json"), &bytes, true).map_err(|e| format!("could not save added courses: {e}"))
+    store::write_atomic(&p.data.join("added.json"), &bytes).map_err(|e| format!("could not save added courses: {e}"))
 }
 
 /// Loads, applies `change`, drops finished courses and saves, all under a lock.
@@ -101,6 +106,7 @@ pub fn occurrences(list: &[AddedCourse]) -> Vec<Occurrence> {
                 location: s.location.clone(),
                 description: description.clone(),
                 cancelled: false,
+                uid: c.id.clone(),
                 span: Span::Timed { start: s.start, end: s.end },
             });
         }
@@ -114,7 +120,7 @@ pub fn short_id(prefix: &str, key: &str) -> String {
 
 static LINE: LazyLock<Regex> = LazyLock::new(|| {
     // Optional weekday, d.m.yyyy, optional "klo"/"kl."/"at", h:mm-h:mm (also h.mm, en dash), optional room.
-    Regex::new(r"^\s*(?:[^\d\s]+\.?,?\s+)?(\d{1,2})\.(\d{1,2})\.(\d{4})\s*,?\s+(?:(?i:klo|kl\.?|at)\s+)?(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})\s*,?\s*(.*?)\s*$").unwrap()
+    Regex::new(r"^\s*(?:[^\d\s]+\.?,?\s+)?([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{4})\s*,?\s+(?:(?i:klo|kl\.?|at)\s+)?([0-9]{1,2})[:.]([0-9]{2})\s*[-–—]\s*([0-9]{1,2})[:.]([0-9]{2})\s*,?\s*(.*?)\s*$").unwrap()
 });
 
 /// Parses one timetable line, e.g. "tis 01.09.2026 08:15-09:45 AUR-C104, Aurum Rhodium".
@@ -124,14 +130,14 @@ pub fn parse_line(line: &str, tz: Tz) -> Result<Option<Session>, String> {
         return Ok(None);
     }
     let c = LINE.captures(t).ok_or("use date, start–end time and an optional room")?;
-    let n = |i: usize| c[i].parse::<u32>().unwrap();
-    let date = NaiveDate::from_ymd_opt(n(3) as i32, n(2), n(1)).ok_or("the date is invalid")?;
+    let n = |i: usize| c[i].parse::<u32>().unwrap_or(u32::MAX);
+    let date = NaiveDate::from_ymd_opt(n(3).min(9999) as i32, n(2), n(1)).ok_or("the date is invalid")?;
     let st = NaiveTime::from_hms_opt(n(4), n(5), 0).ok_or("the start time is invalid")?;
     let et = NaiveTime::from_hms_opt(n(6), n(7), 0).ok_or("the end time is invalid")?;
     if et <= st {
         return Err("the class must end after it starts".into());
     }
-    let room = ics::decode_entities(&c[8]);
+    let room = ics::printable(&ics::decode_entities(&c[8]));
     Ok(Some(Session {
         start: ics::local_to_utc(date.and_time(st), tz).timestamp(),
         end: ics::local_to_utc(date.and_time(et), tz).timestamp(),
@@ -192,5 +198,8 @@ mod tests {
         assert!(err.starts_with("line 1: the class must end"), "{err}");
         assert!(parse_pasted("hello", tz).unwrap_err().starts_with("line 1:"));
         assert!(parse_pasted("31.02.2026 10:00-11:00", tz).unwrap_err().contains("date is invalid"));
+        // Digits of other scripts are digits too, but not here.
+        assert!(parse_pasted("١٥.01.2027 10:15-12:00 R1", tz).unwrap_err().starts_with("line 1: use date"));
+        assert_eq!(parse_pasted("15.1.2027 10:15-12:00 R\u{1b}[31m1", tz).unwrap()[0].location, "R[31m1");
     }
 }

@@ -15,11 +15,10 @@ pub fn short(room: &str) -> String {
 fn one(room: &str) -> String {
     let digit = |s: &str| s.contains(|c: char| c.is_ascii_digit());
     let room = room.split(" | ").next().unwrap_or("").trim();
-    if let Some((code, _)) = room.split_once(" - ") {
-        if digit(code) && !code.contains(char::is_whitespace) {
+    if let Some((code, _)) = room.split_once(" - ")
+        && digit(code) && !code.contains(char::is_whitespace) {
             return code.to_string();
         }
-    }
     match room.split_once(',') {
         Some((first, rest)) if rest.contains("://") => first.trim().to_string(),
         // Not "School, Classroom A1051": there the number is only in the long part.

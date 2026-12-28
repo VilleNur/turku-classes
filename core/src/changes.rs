@@ -3,9 +3,8 @@
 //! Every successful download is compared with the saved timetable. What changed waits in
 //! ~/.cache/todayclasses/changes.json until a widget or the phone app has shown it.
 
-use crate::ics::{Occurrence, Span};
+use crate::ics::{Occurrence, Span, at};
 use crate::store::{self, Paths};
-use chrono::{DateTime, TimeZone};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,10 +17,15 @@ const MOVED_WITHIN: i64 = 7 * 86400;
 const MAX_LINES: usize = 5;
 /// More courses than this at once (a new term) become one notice.
 const MAX_NOTICES: usize = 3;
+/// A course with more changed classes than this isn't gone through class by class.
+const MAX_CLASSES: usize = 1000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Change {
     pub at: i64,
+    /// Id of the calendar, or [`crate::calendars::ADDED`]. Empty for those saved before version 3.1.
+    #[serde(default)]
+    pub calendar: String,
     pub course: String,
     pub summary: String,
     pub lines: Vec<String>,
@@ -42,10 +46,6 @@ struct Slot {
     all_day: bool,
     room: String,
     cancelled: bool,
-}
-
-fn at(ts: i64, tz: Tz) -> DateTime<Tz> {
-    tz.timestamp_opt(ts, 0).unwrap()
 }
 
 impl Slot {
@@ -93,6 +93,12 @@ fn pair(old: &mut Vec<Slot>, new: &mut Vec<Slot>, same: impl Fn(&Slot, &Slot) ->
 
 /// What happened to one course, as (time of the class, text).
 fn course_lines(mut old: Vec<Slot>, mut new: Vec<Slot>, tz: Tz) -> Vec<String> {
+    if old == new {
+        return Vec::new();
+    }
+    if old.len().max(new.len()) > MAX_CLASSES {
+        return vec![format!("{} before, {} now", count(old.len()), count(new.len()))];
+    }
     let mut out: Vec<(i64, String)> = Vec::new();
     let same_time = |a: &Slot, b: &Slot| a.start == b.start && a.end == b.end;
     pair(&mut old, &mut new, |a, b| a == b, |_, _| ());
@@ -109,20 +115,24 @@ fn course_lines(mut old: Vec<Slot>, mut new: Vec<Slot>, tz: Tz) -> Vec<String> {
     old.retain(|s| !s.cancelled);
     new.retain(|s| !s.cancelled);
     // Moved: the closest pairs first.
-    loop {
-        let best = (0..old.len())
-            .flat_map(|i| (0..new.len()).map(move |j| (i, j)))
-            .map(|(i, j)| ((old[i].start - new[j].start).abs(), i, j))
-            .filter(|(gap, ..)| *gap <= MOVED_WITHIN)
-            .min();
-        let Some((_, i, j)) = best else { break };
-        let (a, b) = (old.remove(i), new.remove(j));
+    let mut pairs: Vec<(i64, usize, usize)> = (0..old.len())
+        .flat_map(|i| (0..new.len()).map(move |j| (i, j)))
+        .map(|(i, j)| ((old[i].start - new[j].start).abs(), i, j))
+        .filter(|(gap, ..)| *gap <= MOVED_WITHIN)
+        .collect();
+    pairs.sort_unstable();
+    let (mut old, mut new): (Vec<_>, Vec<_>) = (old.into_iter().map(Some).collect(), new.into_iter().map(Some).collect());
+    for (_, i, j) in pairs {
+        if old[i].is_none() || new[j].is_none() {
+            continue;
+        }
+        let (Some(a), Some(b)) = (old[i].take(), new[j].take()) else { continue };
         let to = if a.day(tz) == b.day(tz) { b.hours(tz) } else { b.when(tz) };
         let room = if a.room == b.room || b.room.is_empty() { String::new() } else { format!(" · {}", b.room) };
         out.push((b.start, format!("Moved: {} → {to}{room}", a.when(tz))));
     }
-    out.extend(old.iter().map(|s| (s.start, format!("Removed: {}", s.with_room(tz)))));
-    out.extend(new.iter().map(|s| (s.start, format!("New: {}", s.with_room(tz)))));
+    out.extend(old.iter().flatten().map(|s| (s.start, format!("Removed: {}", s.with_room(tz)))));
+    out.extend(new.iter().flatten().map(|s| (s.start, format!("New: {}", s.with_room(tz)))));
     out.sort();
     out.into_iter().map(|(_, l)| l).collect()
 }
@@ -143,7 +153,7 @@ pub fn compare(old: &[Occurrence], new: &[Occurrence], hidden: &BTreeSet<String>
             lines.truncate(MAX_LINES - 1);
             lines.push(format!("and {more} more"));
         }
-        out.push(Change { at: now, course: course.into(), summary, lines, announced: false });
+        out.push(Change { at: now, calendar: String::new(), course: course.into(), summary, lines, announced: false });
     };
 
     // The same class times under another name: a renamed course.
@@ -181,7 +191,7 @@ fn load_from(p: &Paths) -> Vec<Change> {
 
 fn save(p: &Paths, list: &[Change]) {
     if let Ok(bytes) = serde_json::to_vec(list) {
-        let _ = store::write_atomic(&p.cache.join("changes.json"), &bytes, true);
+        let _ = store::write_atomic(&p.cache.join("changes.json"), &bytes);
     }
 }
 
@@ -200,6 +210,17 @@ pub fn record(p: &Paths, new: Vec<Change>, now: i64) {
     let mut list = recent(p, now);
     list.extend(new);
     save(p, &list);
+}
+
+/// Leaves out changes that no longer matter.
+pub fn keep_only(p: &Paths, keep: impl Fn(&Change) -> bool) {
+    let Some(_guard) = store::lock(p, "changes.lock", true) else { return };
+    let mut list = load_from(p);
+    let before = list.len();
+    list.retain(keep);
+    if list.len() < before {
+        save(p, &list);
+    }
 }
 
 fn notices(fresh: &[&Change]) -> Vec<Notice> {
@@ -223,7 +244,13 @@ pub fn announce(p: &Paths, now: i64, show: impl FnOnce(&[Notice]) -> bool) {
     }
     let Some(_guard) = store::lock(p, "changes.lock", true) else { return };
     let mut list = recent(p, now);
-    let fresh: Vec<&Change> = list.iter().filter(|c| waiting(c)).collect();
+    let mut fresh: Vec<&Change> = Vec::new();
+    for c in list.iter().filter(|c| waiting(c)) {
+        // Two calendars with the same course say the same.
+        if !fresh.iter().any(|f| (f.at, &f.summary, &f.lines) == (c.at, &c.summary, &c.lines)) {
+            fresh.push(c);
+        }
+    }
     if fresh.is_empty() || !show(&notices(&fresh)) {
         return;
     }
@@ -234,6 +261,7 @@ pub fn announce(p: &Paths, now: i64, show: impl FnOnce(&[Notice]) -> bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
     const TZ: Tz = chrono_tz::Europe::Helsinki;
 
     fn ts(x: &str) -> i64 {
@@ -241,7 +269,7 @@ mod tests {
     }
     fn class(title: &str, day: &str, from: &str, to: &str, room: &str) -> Occurrence {
         let span = Span::Timed { start: ts(&format!("{day} {from}")), end: ts(&format!("{day} {to}")) };
-        Occurrence { title: title.into(), location: room.into(), description: String::new(), cancelled: false, span }
+        Occurrence { title: title.into(), location: room.into(), description: String::new(), cancelled: false, uid: String::new(), span }
     }
     fn diff(old: &[Occurrence], new: &[Occurrence]) -> Vec<(String, Vec<String>)> {
         compare(old, new, &["Hidden".to_string()].into(), ts("2027-01-10 12:00"), ts("2027-06-01 00:00"), TZ).into_iter().map(|c| (c.summary, c.lines)).collect()
@@ -296,8 +324,8 @@ mod tests {
         assert_eq!((d[0].1.len(), d[0].1[4].as_str()), (5, "and 14 more"));
 
         let dir = std::env::temp_dir().join(format!("todayclasses-changes-{}", std::process::id()));
-        let p = Paths { cache: dir.clone(), ..Paths::new() };
-        let c = |n: usize, at| Change { at, course: n.to_string(), summary: format!("New course: {n}"), lines: vec!["x".into()], announced: false };
+        let p = Paths { config: dir.clone(), data: dir.clone(), cache: dir.clone() };
+        let c = |n: usize, at| Change { at, calendar: "1".into(), course: n.to_string(), summary: format!("New course: {n}"), lines: vec!["x".into()], announced: false };
         record(&p, (0..4).map(|n| c(n, 1_000_000)).collect(), 1_000_000);
         announce(&p, 1_000_060, |_| false); // could not be shown: kept
         let mut seen = 0;
@@ -308,5 +336,18 @@ mod tests {
         announce(&p, 1_000_200 + ANNOUNCE + 1, |_| panic!("too old"));
         assert_eq!(recent(&p, 1_000_300).len(), 5);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn huge_changes_are_quick() {
+        let many = |n: usize, minute: i64| (0..n as i64).map(|i| {
+            let start = ts("2027-01-15 08:00") + i * 3600 + minute * 60;
+            Occurrence { title: "A".into(), location: String::new(), description: String::new(), cancelled: false, uid: String::new(), span: Span::Timed { start, end: start + 60 } }
+        }).collect::<Vec<_>>();
+        let began = std::time::Instant::now();
+        assert_eq!(diff(&many(900, 0), &many(900, 5))[0].1[4], "and 896 more");
+        assert_eq!(diff(&many(3000, 0), &many(2999, 5))[0].1, ["3000 classes before, 2999 classes now"]);
+        assert!(diff(&many(3000, 0), &many(3000, 0)).is_empty());
+        assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
     }
 }

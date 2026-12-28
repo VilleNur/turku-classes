@@ -19,11 +19,13 @@ use std::sync::LazyLock;
 
 const HOSTS: &[(&str, &str)] = &[("opas.peppi.utu.fi", "UTU"), ("studiehandboken.abo.fi", "Åbo Akademi")];
 const MAX_DEPTH: usize = 2;
+/// Course pages looked at for one course. Each takes up to four requests.
+const MAX_PAGES: usize = 5;
 
 static COURSE_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"https?://(studiehandboken\.abo\.fi|opas\.peppi\.utu\.fi)/(fi|en|sv)/(?:course|kurs|opintojakso)/([^/\s"<>)?#]+)/(\d+)/?(?:\?([^\s"<>)#]*))?"#).unwrap()
+    Regex::new(r#"https?://(studiehandboken\.abo\.fi|opas\.peppi\.utu\.fi)/(fi|en|sv)/(?:course|kurs|opintojakso)/([^/\s"<>)?#]+)/([0-9]+)/?(?:\?([^\s"<>)#]*))?"#).unwrap()
 });
-static PERIOD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{4}$").unwrap());
+static PERIOD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9]{4}-[0-9]{4}$").unwrap());
 static TAGS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,7 +94,7 @@ fn localized(v: &Value, lang: &str) -> String {
 
 fn clean(s: &str) -> String {
     let no_tags = TAGS.replace_all(s, " ");
-    ics::decode_entities(&no_tags).split_whitespace().collect::<Vec<_>>().join(" ")
+    ics::printable(&ics::decode_entities(&no_tags)).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn academic_year(offset: i32) -> String {
@@ -156,8 +158,13 @@ fn sessions_of(r: &Value, lang: &str) -> (Vec<Session>, usize) {
                 skipped += 1;
                 continue;
             };
+            let (s, e) = (s / 1000, e / 1000);
+            if !added::plausible(s, e) {
+                skipped += 1;
+                continue;
+            }
             let loc = x.get("location").and_then(Value::as_str).map(clean).unwrap_or_default();
-            out.push(Session { start: s / 1000, end: e / 1000, location: loc });
+            out.push(Session { start: s, end: e, location: loc });
         }
     }
     // Otherwise the printed timetable, e.g. "Mon 11.01.2027 08:00-10:00 AGO sh245".
@@ -225,6 +232,9 @@ pub fn offerings(link_text: &str) -> Result<Found, String> {
     let mut first_error = None;
     let mut checked: Vec<CourseLink> = Vec::new();
     while let Some((link, depth)) = queue.pop() {
+        if checked.len() >= MAX_PAGES {
+            break;
+        }
         if !seen.insert((link.host.clone(), link.id.clone())) {
             continue;
         }
@@ -254,19 +264,17 @@ pub fn offerings(link_text: &str) -> Result<Found, String> {
         }
         if depth < MAX_DEPTH && !found.iter().any(|o| o.upcoming > 0) {
             for c in COURSE_LINK.find_iter(&raw_all.replace("\\/", "/")) {
-                if let Ok(l) = parse_link(c.as_str()) {
-                    if l.id != link.id || l.host != link.host {
+                if let Ok(l) = parse_link(c.as_str())
+                    && (l.id != link.id || l.host != link.host) {
                         queue.push((l, depth + 1));
                     }
-                }
             }
         }
     }
-    if found.is_empty() {
-        if let Some(e) = first_error {
+    if found.is_empty()
+        && let Some(e) = first_error {
             return Err(e);
         }
-    }
     found.sort_by_key(|o| (o.upcoming == 0, o.first.unwrap_or(i64::MAX)));
     Ok(Found { offerings: found, checked })
 }
@@ -340,5 +348,10 @@ mod tests {
         let (s, skipped) = sessions_of(&r, "en");
         assert_eq!((s.len(), skipped), (1, 1));
         assert_eq!(s[0].location, "AGO sh245");
+        // Times that no calendar has, and a class that ends before it starts.
+        let odd = |a: i64, b: i64| serde_json::json!({"startTime": a, "endTime": b, "location": "R"});
+        let r = serde_json::json!({"reservations": [odd(i64::MIN, i64::MAX), odd(1_800_000_000_000, 1_700_000_000_000), odd(1_800_000_000_000, 1_800_003_600_000)]});
+        let (s, skipped) = sessions_of(&r, "en");
+        assert_eq!((s.len(), skipped, s[0].start), (1, 2, 1_800_000_000));
     }
 }
