@@ -56,7 +56,7 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | The widget gives a link to the program in a private file that is deleted at once (3.1) | Plasma can only start a command line, and those can be read by every program |
 | `http://` links are changed to `https://` (3.1) | The link is like a password and would travel in the open |
 | chrono, chrono-tz and rrule stay for now (looked at on 2026-12-28) | chrono and chrono-tz are no longer maintained (RUSTSEC-2026-0543 and -0555), but have no known holes. The likely successor is jiff. rrule needs chrono, so repeating classes, the part with the most difficult cases, would have to be replaced or written by hand too. Move when a hole is found, when Finland's clock rules change (they are built in chrono-tz), or when a repeat library for jiff exists |
-| No Dependabot and no Gradle verification file | Dependabot works through pull requests, which are switched off; a weekly check looks for holes in the Rust libraries instead. The verification file is thousands of lines to renew with every update, and the versions are already exact |
+| Dependabot only warns, and there is no Gradle verification file | Its updates come as pull requests, which are switched off. Its alerts, CodeQL and a weekly check of the Rust libraries tell about problems. The verification file is thousands of lines to renew with every update, and the versions are already exact |
 | The code is not in rustfmt's style | It was written with long lines. Changing it all would hide the real changes in the history |
 
 ## What did not work

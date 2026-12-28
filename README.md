@@ -188,7 +188,7 @@ What this means for you:
 | [`streamdeck/`](streamdeck/README.md) | The Next Class key for OpenDeck |
 | `docs/` | Pictures, release notes, and the guide of the old Windows app |
 | `todayclasses-sync` | For developing on several computers: moves changes between them through Git |
-| `.github/workflows/` | Tests that GitHub runs after every change |
+| `.github/workflows/` | Tests that GitHub runs after every change, and a weekly security check |
 | [REBUILD.md](REBUILD.md) | What the app must do, the decisions and why, and what didn't work |
 
 ## Licence
