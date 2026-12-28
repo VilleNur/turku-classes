@@ -1,0 +1,7 @@
+# The Windows app as downloaded
+/_internal/
+/TodayClasses.exe
+target/
+# Notes about one person's own computers
+/PRIVATE.md
+/.git-private-history/

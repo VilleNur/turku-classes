@@ -1,0 +1,189 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as QQC2
+import QtQuick.Window
+import org.kde.plasma.plasmoid
+import org.kde.plasma.components as PlasmaComponents3
+import org.kde.plasma.extras as PlasmaExtras
+import org.kde.kirigami as Kirigami
+import "code/tools.js" as Tools
+
+ColumnLayout {
+    id: full
+
+    readonly property real zoom: root.cfg.textScale / 100
+    readonly property real maxPopupHeight: root.cfg.fitAll
+        ? Screen.desktopAvailableHeight * 0.85
+        : Kirigami.Units.gridUnit * root.cfg.popupHeight
+    readonly property bool showList: !root.errorText && !root.needsSetup && root.agenda !== null && root.shownDays.length > 0
+    readonly property real bodyHeight: showList ? agendaColumn.implicitHeight : Kirigami.Units.gridUnit * 9
+
+    spacing: Kirigami.Units.smallSpacing
+
+    Layout.minimumWidth: Kirigami.Units.gridUnit * 14
+    Layout.preferredWidth: Kirigami.Units.gridUnit * 20 * Math.max(0.85, zoom)
+    Layout.minimumHeight: Kirigami.Units.gridUnit * 7
+    // The popup shrinks for short lists and scrolls when taller than the limit.
+    Layout.preferredHeight: root.onDesktop
+        ? Kirigami.Units.gridUnit * 22
+        : Math.min(maxPopupHeight, header.implicitHeight + spacing + bodyHeight + Kirigami.Units.smallSpacing)
+    Layout.maximumHeight: root.onDesktop ? Number.POSITIVE_INFINITY : maxPopupHeight
+
+    TextMetrics {
+        id: timeMetrics
+        font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom
+        text: "00:00–00:00"
+    }
+    TextMetrics {
+        id: allDayMetrics
+        font: timeMetrics.font
+        text: i18n("ALL DAY")
+    }
+
+    RowLayout {
+        id: header
+        Layout.fillWidth: true
+        spacing: Kirigami.Units.smallSpacing
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+
+            PlasmaComponents3.Label {
+                Layout.fillWidth: true
+                text: root.toolTipMainText
+                font.bold: true
+                font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom * 1.1
+                elide: Text.ElideRight
+            }
+            PlasmaComponents3.Label {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: {
+                    if (root.busy && !root.agenda)
+                        return i18n("Loading…");
+                    if (root.refreshError)
+                        return i18n("Could not update: %1", root.refreshError);
+                    const st = root.agenda && root.agenda.status;
+                    if (st && st.last_success)
+                        return i18n("Updated %1", Tools.when(st.last_success));
+                    return "";
+                }
+                color: root.refreshError ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+                font.pointSize: Kirigami.Theme.smallFont.pointSize * full.zoom
+                elide: Text.ElideRight
+                wrapMode: root.refreshError ? Text.Wrap : Text.NoWrap
+                maximumLineCount: 3
+            }
+        }
+
+        PlasmaComponents3.ToolButton {
+            Layout.alignment: Qt.AlignTop
+            icon.name: "view-refresh"
+            enabled: !root.busy && !root.needsSetup
+            onClicked: root.refreshNow()
+            display: QQC2.AbstractButton.IconOnly
+            text: i18n("Refresh timetable")
+            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.visible: hovered
+            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+    }
+
+    Kirigami.Separator {
+        Layout.fillWidth: true
+        visible: full.showList
+    }
+
+    Item {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+
+        PlasmaComponents3.BusyIndicator {
+            anchors.centerIn: parent
+            visible: root.agenda === null && !root.errorText
+            running: visible
+        }
+
+        PlasmaExtras.PlaceholderMessage {
+            anchors.centerIn: parent
+            width: parent.width - Kirigami.Units.gridUnit * 2
+            visible: root.errorText !== ""
+            iconName: "dialog-warning"
+            text: i18n("Turku Classes cannot run")
+            explanation: root.errorText
+        }
+
+        PlasmaExtras.PlaceholderMessage {
+            anchors.centerIn: parent
+            width: parent.width - Kirigami.Units.gridUnit * 2
+            visible: !root.errorText && root.needsSetup
+            iconName: "view-calendar-day"
+            text: i18n("Add your timetable")
+            explanation: i18n("Paste your calendar link in the settings, or add courses from the study guide of the University of Turku or Åbo Akademi.")
+            helpfulAction: QQC2.Action {
+                icon.name: "configure"
+                text: i18n("Open settings…")
+                onTriggered: Plasmoid.internalAction("configure").trigger()
+            }
+        }
+
+        PlasmaExtras.PlaceholderMessage {
+            anchors.centerIn: parent
+            width: parent.width - Kirigami.Units.gridUnit * 2
+            visible: !root.errorText && !root.needsSetup && root.agenda !== null && root.shownDays.length === 0
+            iconName: "checkmark"
+            text: i18n("No upcoming classes")
+            explanation: root.refreshError ? "" : i18n("Enjoy the free time.")
+        }
+
+        PlasmaComponents3.ScrollView {
+            id: scroll
+            anchors.fill: parent
+            visible: full.showList
+            contentWidth: availableWidth
+            QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+
+            ColumnLayout {
+                id: agendaColumn
+                width: scroll.availableWidth
+                spacing: 0
+
+                Repeater {
+                    model: root.shownDays
+
+                    delegate: ColumnLayout {
+                        id: dayBlock
+                        required property var modelData
+                        required property int index
+
+                        Layout.fillWidth: true
+                        Layout.topMargin: index > 0 ? Math.round((root.cfg.daySpacing + root.cfg.classSpacing) * full.zoom) : 0
+                        spacing: Math.round(root.cfg.classSpacing * full.zoom)
+
+                        PlasmaComponents3.Label {
+                            Layout.fillWidth: true
+                            Layout.bottomMargin: Kirigami.Units.smallSpacing / 2
+                            text: dayBlock.modelData.heading
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom * 1.05
+                            color: dayBlock.modelData.far ? root.farColor : root.accentColor
+                            elide: Text.ElideRight
+                        }
+
+                        Repeater {
+                            model: dayBlock.modelData.items
+                            delegate: ClassRow {
+                                required property var modelData
+                                item: modelData
+                                far: dayBlock.modelData.far
+                                zoom: full.zoom
+                                timeWidth: Math.max(timeMetrics.advanceWidth, allDayMetrics.advanceWidth) + Kirigami.Units.smallSpacing
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

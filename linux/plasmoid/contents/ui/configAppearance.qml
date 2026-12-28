@@ -1,0 +1,160 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.kcmutils as KCM
+import org.kde.plasma.core as PlasmaCore
+import org.kde.plasma.plasmoid
+
+KCM.SimpleKCM {
+    id: page
+
+    property alias cfg_days: daysCombo.currentIndex
+    property string cfg_accent
+    property alias cfg_textScale: scaleSlider.value
+    property alias cfg_classSpacing: classSpacingSlider.value
+    property alias cfg_daySpacing: daySpacingSlider.value
+    property alias cfg_popupHeight: heightSlider.value
+    property alias cfg_fitAll: fitAllCheck.checked
+    property alias cfg_showRooms: roomsCheck.checked
+    property alias cfg_roomOwnLine: ownLineCheck.checked
+    property alias cfg_showBadge: badgeCheck.checked
+    property alias cfg_badgeMinutes: badgeSpin.value
+
+    // A widget on the desktop has no icon and no pop-up.
+    readonly property bool onDesktop: Plasmoid.formFactor === PlasmaCore.Types.Planar
+                                      || Plasmoid.formFactor === PlasmaCore.Types.MediaCenter
+
+    readonly property var accents: [
+        { value: "system", label: i18n("Plasma's accent colour") },
+        { value: "clementine", label: i18n("Clementine") },
+        { value: "ocean", label: i18n("Ocean") },
+        { value: "sage", label: i18n("Sage") },
+        { value: "rose", label: i18n("Rose") },
+        { value: "violet", label: i18n("Violet") }
+    ]
+
+    Kirigami.FormLayout {
+        QQC2.ComboBox {
+            id: daysCombo
+            Kirigami.FormData.label: i18n("Days with classes to show:")
+            model: [i18n("Automatic"), "1", "2", "3", "4", "5"]
+        }
+        Hint {
+            visible: daysCombo.currentIndex === 0
+            text: !page.onDesktop && fitAllCheck.checked
+                ? i18n("Automatic shows up to five days, because the pop-up may grow to fit them.")
+                : i18n("Automatic shows two days, and more if they fit.")
+        }
+
+        QQC2.CheckBox {
+            id: roomsCheck
+            Kirigami.FormData.label: i18n("Rooms:")
+            text: i18n("Show the room of each class")
+        }
+        QQC2.CheckBox {
+            id: ownLineCheck
+            enabled: roomsCheck.checked
+            text: i18n("On its own line, under the course")
+        }
+
+        Item {
+            Kirigami.FormData.isSection: true
+        }
+
+        QQC2.ComboBox {
+            Kirigami.FormData.label: i18n("Highlight colour:")
+            model: page.accents
+            textRole: "label"
+            valueRole: "value"
+            currentIndex: Math.max(0, (page.accents || []).findIndex(a => a.value === page.cfg_accent))
+            onActivated: page.cfg_accent = currentValue
+        }
+        Hint {
+            text: i18n("For days, times and the class that is on now. Days a week or more ahead always have a different colour.")
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Text size:")
+            QQC2.Slider {
+                id: scaleSlider
+                from: 70
+                to: 150
+                stepSize: 5
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+            }
+            QQC2.Label { text: scaleSlider.value + "%" }
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Space between classes:")
+            QQC2.Slider {
+                id: classSpacingSlider
+                from: 0
+                to: 16
+                stepSize: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+            }
+            QQC2.Label { text: i18n("%1 px", classSpacingSlider.value) }
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Extra space between days:")
+            QQC2.Slider {
+                id: daySpacingSlider
+                from: 0
+                to: 24
+                stepSize: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+            }
+            QQC2.Label { text: i18n("%1 px", daySpacingSlider.value) }
+        }
+
+        Item {
+            visible: !page.onDesktop
+            Kirigami.FormData.isSection: true
+        }
+
+        QQC2.CheckBox {
+            id: badgeCheck
+            visible: !page.onDesktop
+            Kirigami.FormData.label: i18n("On the icon:")
+            text: i18n("Countdown to the next class, and NOW during it")
+        }
+        QQC2.SpinBox {
+            id: badgeSpin
+            visible: !page.onDesktop
+            enabled: badgeCheck.checked
+            Kirigami.FormData.label: i18n("Countdown starts (minutes before):")
+            from: 5
+            to: 720
+            stepSize: 5
+            editable: true
+        }
+
+        QQC2.CheckBox {
+            id: fitAllCheck
+            visible: !page.onDesktop
+            Kirigami.FormData.label: i18n("Pop-up height:")
+            text: i18n("As high as the classes need, up to the screen height")
+        }
+        RowLayout {
+            Kirigami.FormData.label: i18n("Otherwise at most:")
+            visible: !page.onDesktop
+            QQC2.Slider {
+                id: heightSlider
+                enabled: !fitAllCheck.checked
+                from: 12
+                to: 60
+                stepSize: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+            }
+            QQC2.Label { text: i18n("about %1 lines", heightSlider.value) }
+        }
+
+        Hint {
+            topPadding: Kirigami.Units.largeSpacing * 2
+            text: i18n("The calendars and the courses are shared by all Turku Classes widgets. All other options are for this widget only.")
+        }
+    }
+}

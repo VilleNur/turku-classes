@@ -1,0 +1,7 @@
+/build/
+/app/build/
+/.gradle/
+/.kotlin/
+/local.properties
+/app/src/main/jniLibs/
+/app/src/main/assets/licences.txt

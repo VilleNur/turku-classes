@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="pi.css" />
+</head>
+<body>
+	<div class="row">
+		<label for="lang">Language</label>
+		<select id="lang"><option value="en">English</option><option value="fi">Suomi</option></select>
+	</div>
+	<div class="box">
+		<div class="inline" style="justify-content: space-between"><b>Timetable</b><button id="refresh">Refresh</button></div>
+		<div id="statusText" class="muted">Waiting for plugin…</div>
+	</div>
+	<p class="muted">Uses the timetable from Turku Classes, including its link and the courses you hide or add there. With nothing to show, the key shows only a small icon.<br />
+	Key: press to see the following classes. Dial: turn through classes, press or tap for the next one again. What holding does is chosen below.</p>
+<div class="row"><label><input data-option type="checkbox" id="classColors" checked /> Use reminder colours</label></div><div class="row"><label for="style">Highlight</label><select data-option id="style"><option value="border">Frame</option><option value="header">Header only</option><option value="fill">Tint whole key</option></select></div>
+<div class="row"><label for="today">Today</label><select data-option id="today"><option value="#ffb64d">Amber</option><option value="#56caff">Blue</option><option value="#ff716c">Coral</option><option value="#72deaa">Mint</option><option value="#c7a6ff">Lilac</option><option value="#ffffff">White</option><option value="off">No highlight</option></select></div>
+<div class="row"><label for="tomorrow">Tomorrow</label><select data-option id="tomorrow"><option value="#56caff">Blue</option><option value="#ffb64d">Amber</option><option value="#ff716c">Coral</option><option value="#72deaa">Mint</option><option value="#c7a6ff">Lilac</option><option value="#ffffff">White</option><option value="off">No highlight</option></select></div>
+<div class="row"><label for="soon">Starting soon</label><select data-option id="soon"><option value="#ff716c">Coral</option><option value="#ffb64d">Amber</option><option value="#56caff">Blue</option><option value="#72deaa">Mint</option><option value="#c7a6ff">Lilac</option><option value="#ffffff">White</option><option value="off">No highlight</option></select></div>
+<div class="row"><label for="ongoing">In progress</label><select data-option id="ongoing"><option value="#72deaa">Mint</option><option value="#ffb64d">Amber</option><option value="#56caff">Blue</option><option value="#ff716c">Coral</option><option value="#c7a6ff">Lilac</option><option value="#ffffff">White</option><option value="off">No highlight</option></select></div>
+<div class="row"><label for="lead">Soon means</label><select data-option id="lead"><option value="15">15 minutes before</option><option value="5">5 minutes before</option><option value="10">10 minutes before</option><option value="20">20 minutes before</option><option value="30">30 minutes before</option><option value="45">45 minutes before</option><option value="60">60 minutes before</option><option value="90">90 minutes before</option></select></div>
+<div class="row"><label><input data-option type="checkbox" id="pulse"> Slow pulse while starting soon</label></div>
+<div class="row"><label for="name">Course name</label><select data-option id="name"><option value="short">Short (main part only)</option><option value="nocode">Without the course code</option><option value="full">Full name</option></select></div>
+<div class="row"><label for="time">Class time</label><select data-option id="time"><option value="line">On the top line</option><option value="top">Only the start, on the top line</option><option value="below">Under the name</option></select></div>
+<div class="row"><label for="room">Room name</label><select data-option id="room"><option value="short">Short</option><option value="full">Full name</option><option value="hidden">Hidden</option></select></div>
+<div class="row"><label for="hold">Hold</label><select data-option id="hold"><option value="both">Next class and refresh</option><option value="next">Next class</option><option value="refresh">Refresh only</option></select></div>
+<div class="row"><label for="returnAfter">Return to next class</label><select data-option id="returnAfter"><option value="20">After 20 seconds</option><option value="5">After 5 seconds</option><option value="10">After 10 seconds</option><option value="30">After 30 seconds</option><option value="60">After 60 seconds</option><option value="120">After 120 seconds</option><option value="0">Stay on selection</option></select></div>
+<script>
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
+	actionInfo = JSON.parse(actionInfo);
+	const context = actionInfo.context;
+	const action = actionInfo.action;
+	let settings = actionInfo.payload.settings || {};
+	const ws = new WebSocket("ws://localhost:" + port);
+ for(const el of document.querySelectorAll("[data-option]")){
+   const k=el.id, flag=el.type==="checkbox";
+   if(flag) el.checked=settings[k]??el.checked; else el.value=settings[k]??el.value;
+   el.addEventListener("change",()=>{
+     settings[k]=flag?el.checked:el.value;
+     ws.send(JSON.stringify({event:"setSettings",context,payload:settings}));
+   });
+ }
+	const $ = (id) => document.getElementById(id);
+	const toPlugin = (payload) => ws.send(JSON.stringify({ event: "sendToPlugin", action, context, payload }));
+	ws.onopen = () => { ws.send(JSON.stringify({ event: registerEvent, uuid })); toPlugin({ request: "status" }); };
+	$("lang").value = settings.lang ?? "en";
+	$("lang").addEventListener("change", () => {
+		settings.lang = $("lang").value;
+		ws.send(JSON.stringify({ event: "setSettings", context, payload: settings }));
+	});
+	$("refresh").addEventListener("click", () => { toPlugin({ refresh: true }); setTimeout(() => toPlugin({ request: "status" }), 1500); });
+	ws.onmessage = (msg) => {
+		const data = JSON.parse(msg.data);
+		if (data.event !== "sendToPropertyInspector") return;
+		const p = data.payload || {};
+		if (p.status === undefined) return;
+		$("statusText").innerHTML = esc(p.status) + (p.lastError ? "<br>Last refresh error: " + esc(p.lastError) : "") + '<br><span class="muted">todayclasses: ' + esc(p.binary) + "</span>";
+	};
+}
+</script>
+</body>
+</html>

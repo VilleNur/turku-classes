@@ -1,0 +1,828 @@
+mod added;
+mod agenda;
+mod calendars;
+mod changes;
+mod ics;
+mod rooms;
+mod store;
+mod studyguide;
+mod transfer;
+
+use chrono::{DateTime, Utc};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::io::{IsTerminal, Read};
+use std::process::ExitCode;
+use calendars::Calendar;
+use store::{Cache, Config, Paths};
+
+const HELP: &str = "\
+Turku Classes: your upcoming classes from your calendar links.
+
+Usage: todayclasses [COMMAND] [OPTIONS]
+
+Commands:
+  today                 Show the coming teaching days (default)
+  next                  One line about the current or next class
+  agenda --json         Agenda, courses and status as JSON (used by the widget)
+  refresh               Download the timetable now
+  status                Show the calendars and their last refresh
+  courses               List courses; hidden ones are marked
+  hide <TITLE>          Hide a course (with --calendar ID only in that calendar)
+  show <TITLE>          Show a hidden course again
+  changes               What changed in the timetable during the last week
+  export                Print a code with your hidden and added courses (never the link)
+  import                Read such a code from stdin (or --text) on another device
+
+Calendars (up to 5; a link is saved only if it works, and - reads it from stdin):
+  set-url <LINK>        Set the link of the first calendar
+  add-calendar <LINK>   Add another calendar (--name, --colour, --mine)
+  set-calendar <ID>     Change one (--link, --name, --colour, --mine); the id added
+                        means the courses you added yourself (--colour, --mine)
+  remove-calendar <ID>  Forget a calendar and its timetable
+
+Added courses (besides the calendars):
+  paste <NAME>          Add a timetable from stdin (or --text), one session per line:
+                          tis 01.09.2026 08:15-09:45 AUR-C104, Aurum Rhodium
+                        The same name replaces its earlier pasted timetable.
+  offerings <LINK>      List the published offerings of a UTU or Åbo Akademi course page
+  add-link <LINK>       Add a course from its study-guide page (--offering CODE to choose)
+  added                 List added courses
+  remove <ID|NAME>      Remove an added course
+Added courses delete themselves after their last session. Linked courses are
+re-checked against the study guide twice a day.
+
+Options:
+  --days <1-5>          How many teaching days to show (default: 2 in the terminal, 5 in JSON)
+  --tz <ZONE>           Time zone such as Europe/Helsinki (default: settings, then system)
+  --offline             Use the saved timetable; do not download
+  --notify <MINUTES>    With agenda: send a desktop notification this long before each class
+  --notify-changes      With agenda: send a desktop notification when the timetable changed
+  --take                With changes: only those not announced yet, and mark them announced
+  --offering <CODE>     With add-link: which offering (code or id from offerings)
+  --name <NAME>         With add-link: title to show instead of the course name;
+                        with a calendar: its name
+  --colour <COLOUR>     With a calendar: none, blue, violet, green, rose or teal
+  --mine <yes|no>       With a calendar: whether these are your own classes. Reminders,
+                        change notices and the countdown use only those
+  --link <LINK>         With set-calendar: its new link
+  --calendar <ID>       With hide and show: only in this calendar (see status)
+  --text <TEXT>         With paste: the timetable text instead of stdin
+  --json                Machine-readable output
+  -h, --help            This help
+  -V, --version         Version
+
+The timetable refreshes itself every 15 minutes when used, and retries
+after one minute when a download fails.";
+
+struct Opts {
+    cmd: String,
+    args: Vec<String>,
+    days: Option<usize>,
+    tz: Option<String>,
+    offline: bool,
+    notify: Option<i64>,
+    notify_changes: bool,
+    take: bool,
+    json: bool,
+    now: Option<DateTime<Utc>>,
+    offering: Option<String>,
+    name: Option<String>,
+    text: Option<String>,
+    colour: Option<String>,
+    mine: Option<bool>,
+    link: Option<String>,
+    calendar: Option<String>,
+}
+
+fn parse_args() -> Result<Opts, String> {
+    let mut o = Opts { cmd: String::new(), args: vec![], days: None, tz: None, offline: false, notify: None, notify_changes: false, take: false, json: false, now: None, offering: None, name: None, text: None, colour: None, mine: None, link: None, calendar: None };
+    let mut it = std::env::args().skip(1);
+    while let Some(a) = it.next() {
+        let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
+        match a.as_str() {
+            "-h" | "--help" | "help" => o.cmd = "help".into(),
+            "-V" | "--version" => o.cmd = "version".into(),
+            "--json" => o.json = true,
+            "--offline" => o.offline = true,
+            "--notify-changes" => o.notify_changes = true,
+            "--take" => o.take = true,
+            "--days" => {
+                let v = val("--days")?;
+                let n: usize = v.parse().map_err(|_| format!("--days expects 1-5, got {v}"))?;
+                o.days = Some(n.clamp(1, agenda::MAX_DAYS));
+            }
+            "--tz" => o.tz = Some(val("--tz")?),
+            "--offering" => o.offering = Some(val("--offering")?),
+            "--name" => o.name = Some(val("--name")?),
+            "--text" => o.text = Some(val("--text")?),
+            "--colour" => o.colour = Some(calendars::check_colour(&val("--colour")?)?),
+            "--link" => o.link = Some(val("--link")?),
+            "--calendar" => o.calendar = Some(val("--calendar")?),
+            "--mine" => {
+                o.mine = Some(match val("--mine")?.as_str() {
+                    "yes" => true,
+                    "no" => false,
+                    v => return Err(format!("--mine expects yes or no, got {v}")),
+                })
+            }
+            "--notify" => o.notify = Some(val("--notify")?.parse().map_err(|_| "--notify expects minutes")?),
+            "--now" => {
+                let v = val("--now")?;
+                o.now = Some(DateTime::parse_from_rfc3339(&v).map_err(|e| format!("--now: {e}"))?.with_timezone(&Utc));
+            }
+            s if s.starts_with("--") => return Err(format!("unknown option {s}")),
+            _ if o.cmd.is_empty() => o.cmd = a,
+            _ => o.args.push(a),
+        }
+    }
+    if o.cmd.is_empty() {
+        o.cmd = "today".into();
+    }
+    Ok(o)
+}
+
+fn main() -> ExitCode {
+    let o = match parse_args() {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("todayclasses: {e}\nTry todayclasses --help");
+            return ExitCode::from(2);
+        }
+    };
+    match run(&o) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            if o.json {
+                println!("{}", json!({ "error": e }));
+            } else {
+                eprintln!("todayclasses: {e}");
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(o: &Opts) -> Result<(), String> {
+    let p = Paths::new();
+    match o.cmd.as_str() {
+        "help" => println!("{HELP}"),
+        "version" => println!("todayclasses {}", env!("CARGO_PKG_VERSION")),
+        "refresh" => {
+            let cfg = Config::load(&p)?;
+            if cfg.calendars.is_empty() {
+                return Err("no calendar link yet: todayclasses set-url <LINK>".into());
+            }
+            let tz = store::pick_tz(o.tz.as_deref(), &cfg)?;
+            let caches = store::refresh(&p, &cfg, tz, true);
+            let st = store::overall(&cfg, &caches);
+            let sessions: usize = caches.iter().map(|c| c.occurrences.len()).sum();
+            if o.json {
+                println!("{}", json!({ "ok": st.last_error.is_none(), "status": st, "sessions": sessions }));
+            } else if let Some(e) = st.last_error {
+                return Err(e);
+            } else {
+                println!("Timetable updated: {sessions} sessions in the next 200 days.");
+                if st.skipped_events > 0 {
+                    println!("{} calendar entries could not be read completely.", st.skipped_events);
+                }
+            }
+        }
+        "hide" | "show" => {
+            let title = o.args.join(" ");
+            if title.trim().is_empty() {
+                return Err(format!("usage: todayclasses {} <TITLE>", o.cmd));
+            }
+            let cfg = Config::load(&p)?;
+            let known = || cfg.calendars.iter().map(|c| c.id.clone()).chain([calendars::ADDED.to_string()]);
+            let ids: Vec<String> = known().filter(|id| o.calendar.as_ref().is_none_or(|c| c == id)).collect();
+            if ids.is_empty() {
+                return Err(no_calendar(o.calendar.as_deref().unwrap_or_default()));
+            }
+            let mut hidden = store::load_hidden(&p);
+            for id in ids {
+                let titles = hidden.entry(id).or_default();
+                if o.cmd == "hide" { titles.insert(title.clone()); } else { titles.remove(&title); }
+            }
+            store::save_hidden(&p, &hidden)?;
+            if o.json { println!("{}", json!({ "ok": true })) } else { println!("{} {title}", if o.cmd == "hide" { "Hidden:" } else { "Shown:" }) }
+        }
+        "set-url" => cmd_set_url(o, &p)?,
+        "add-calendar" => {
+            let url = link_from(o.args.first())?;
+            add_calendar(o, &p, Config::load(&p)?, url)?
+        }
+        "set-calendar" => cmd_set_calendar(o, &p)?,
+        "remove-calendar" => cmd_remove_calendar(o, &p)?,
+        "paste" => cmd_paste(o, &p)?,
+        "offerings" => cmd_offerings(o)?,
+        "add-link" => cmd_add_link(o, &p)?,
+        "added" => cmd_added(o, &p)?,
+        "remove" => cmd_remove(o, &p)?,
+        "changes" => cmd_changes(o, &p)?,
+        "export" => {
+            let code = transfer::export(&p, Utc::now().timestamp())?;
+            if o.json { println!("{}", json!({ "code": code })) } else { println!("{code}") }
+        }
+        "import" => {
+            let text = read_stdin_or(&o.text, "Paste the code, then press Ctrl+D:")?;
+            let done = transfer::import(&p, &text, Utc::now().timestamp())?;
+            if o.json { println!("{}", json!({ "ok": true, "message": done.text() })) } else { println!("{}", done.text()) }
+        }
+        "today" | "agenda" | "next" | "courses" | "status" => show(o, &p)?,
+        other => return Err(format!("unknown command {other}; see todayclasses --help")),
+    }
+    Ok(())
+}
+
+/// A calendar link from an argument, or from stdin for "-" (then it is in no process list).
+fn link_from(arg: Option<&String>) -> Result<String, String> {
+    let raw = match arg.map(String::as_str) {
+        Some("-") | None => {
+            let mut s = String::new();
+            std::io::stdin().read_to_string(&mut s).map_err(|e| e.to_string())?;
+            s
+        }
+        Some(u) => u.to_string(),
+    };
+    let url = store::normalize_url(&raw);
+    if url.is_empty() {
+        return Err("no link given".into());
+    }
+    if !["https://", "http://", "file://"].iter().any(|s| url.starts_with(s)) {
+        return Err("the link must start with https://, http:// or webcal://".into());
+    }
+    Ok(url)
+}
+
+fn no_calendar(id: &str) -> String {
+    format!("there is no calendar \"{id}\"; see todayclasses status")
+}
+
+fn apply_look(o: &Opts, c: &mut Calendar) -> Result<(), String> {
+    if let Some(n) = &o.name {
+        if n.trim().is_empty() {
+            return Err("the name can't be empty".into());
+        }
+        c.name = n.trim().into();
+    }
+    c.colour = o.colour.clone().unwrap_or(std::mem::take(&mut c.colour));
+    c.mine = o.mine.unwrap_or(c.mine);
+    Ok(())
+}
+
+/// Tries a link and then puts it in the settings, so that a wrong one replaces nothing.
+fn check_link(o: &Opts, p: &Paths, cfg: &Config, url: &str, id: &str) -> Result<Cache, String> {
+    if let Some(c) = cfg.calendars.iter().find(|c| c.url == url && c.id != id) {
+        return Err(format!("{} already has this link", c.name));
+    }
+    store::try_link(p, url, store::pick_tz(o.tz.as_deref(), cfg)?).map_err(|e| format!("{e}. The link was not saved"))
+}
+
+fn say_saved(o: &Opts, c: &Calendar, cache: Option<&Cache>) {
+    let sessions = cache.map(|c| c.occurrences.len());
+    if o.json {
+        println!("{}", json!({ "ok": true, "id": c.id, "name": c.name, "sessions": sessions }));
+    } else {
+        println!("Saved {}{}", c.name, sessions.map_or(".".into(), |n| format!(": {n} sessions in the next 200 days.")));
+    }
+}
+
+fn add_calendar(o: &Opts, p: &Paths, mut cfg: Config, url: String) -> Result<(), String> {
+    if cfg.calendars.len() >= calendars::MAX {
+        return Err(format!("there can be at most {} calendars; remove one first", calendars::MAX));
+    }
+    let mut c = calendars::new(&cfg.calendars, &cfg.added, &url);
+    apply_look(o, &mut c)?;
+    let cache = check_link(o, p, &cfg, &url, &c.id)?;
+    cfg.calendars.push(c.clone());
+    cfg.save(p)?;
+    say_saved(o, &c, Some(&cache));
+    Ok(())
+}
+
+fn cmd_set_url(o: &Opts, p: &Paths) -> Result<(), String> {
+    let url = link_from(o.args.first())?;
+    let cfg = Config::load(p)?;
+    match cfg.calendars.first().map(|c| c.id.clone()) {
+        Some(id) => set_calendar(o, p, cfg, &id, Some(url)),
+        None => add_calendar(o, p, cfg, url),
+    }
+}
+
+fn cmd_set_calendar(o: &Opts, p: &Paths) -> Result<(), String> {
+    let id = o.args.first().ok_or("usage: todayclasses set-calendar <ID> [--link LINK] [--name NAME] [--colour COLOUR] [--mine yes|no]")?;
+    let mut cfg = Config::load(p)?;
+    if id != calendars::ADDED {
+        let url = o.link.as_ref().map(|l| link_from(Some(l))).transpose()?;
+        return set_calendar(o, p, cfg, id, url);
+    }
+    cfg.added.colour = o.colour.clone().unwrap_or(cfg.added.colour);
+    cfg.added.mine = o.mine.unwrap_or(cfg.added.mine);
+    cfg.save(p)?;
+    if o.json { println!("{}", json!({ "ok": true })) } else { println!("Saved.") }
+    Ok(())
+}
+
+fn set_calendar(o: &Opts, p: &Paths, mut cfg: Config, id: &str, url: Option<String>) -> Result<(), String> {
+    let i = cfg.calendars.iter().position(|c| c.id == id).ok_or_else(|| no_calendar(id))?;
+    let mut c = cfg.calendars[i].clone();
+    apply_look(o, &mut c)?;
+    let cache = url.as_ref().map(|u| check_link(o, p, &cfg, u, id)).transpose()?;
+    c.url = url.unwrap_or(c.url);
+    cfg.calendars[i] = c.clone();
+    cfg.save(p)?;
+    say_saved(o, &c, cache.as_ref());
+    Ok(())
+}
+
+fn cmd_remove_calendar(o: &Opts, p: &Paths) -> Result<(), String> {
+    let id = o.args.first().ok_or("usage: todayclasses remove-calendar <ID>")?;
+    let mut cfg = Config::load(p)?;
+    let i = cfg.calendars.iter().position(|c| c.id == *id).ok_or_else(|| no_calendar(id))?;
+    let gone = cfg.calendars.remove(i);
+    cfg.save(p)?;
+    // A later calendar may get the same id.
+    let mut hidden = store::load_hidden(p);
+    if hidden.remove(id).is_some() {
+        store::save_hidden(p, &hidden)?;
+    }
+    store::forget(p, &gone.url);
+    if o.json { println!("{}", json!({ "ok": true })) } else { println!("Removed {}.", gone.name) }
+    Ok(())
+}
+
+fn show(o: &Opts, p: &Paths) -> Result<(), String> {
+    let cfg = Config::load(p)?;
+    let tz = store::pick_tz(o.tz.as_deref(), &cfg)?;
+    let now = o.now.unwrap_or_else(Utc::now);
+    let online = !o.offline && o.now.is_none();
+    let caches = if online { store::refresh(p, &cfg, tz, false) } else { store::load_all(p, &cfg) };
+    let status = store::overall(&cfg, &caches);
+    let added_list = if online {
+        refresh_links(p, &cfg, now.timestamp(), tz);
+        added::prune(p, now.timestamp())
+    } else {
+        added::load(p)
+    };
+    let mut hidden = store::load_hidden(p);
+    let calendars_json: Vec<_> = cfg
+        .calendars
+        .iter()
+        .zip(&caches)
+        .map(|(c, k)| json!({ "id": c.id, "name": c.name, "colour": c.colour, "mine": c.mine, "host": store::url_host(&c.url), "sessions": k.occurrences.len(), "last_success": k.status.last_success, "last_error": k.status.last_error }))
+        .collect();
+    let mut sources: Vec<agenda::Source> = cfg
+        .calendars
+        .iter()
+        .zip(caches)
+        .map(|(c, k)| agenda::Source { id: c.id.clone(), name: c.name.clone(), colour: c.colour.clone(), mine: c.mine, hidden: hidden.remove(&c.id).unwrap_or_default(), occurrences: k.occurrences })
+        .collect();
+    sources.push(agenda::Source {
+        id: calendars::ADDED.into(),
+        name: "Added courses".into(),
+        colour: cfg.added.colour.clone(),
+        mine: cfg.added.mine,
+        hidden: hidden.remove(calendars::ADDED).unwrap_or_default(),
+        occurrences: added::occurrences(&added_list),
+    });
+    let mut course_list = agenda::courses(&sources, now, tz);
+    for c in course_list.iter_mut().filter(|c| c.calendar == calendars::ADDED) {
+        if let Some(a) = added_list.iter().find(|a| a.title == c.title) {
+            c.added_id = Some(a.id.clone());
+            c.origin = a.source.clone();
+        }
+    }
+    let added_json: Vec<_> = added_list.iter().map(|a| added_summary(a, now.timestamp())).collect();
+    let max_days = o.days.unwrap_or(if o.json || o.cmd == "next" { agenda::MAX_DAYS } else { 2 });
+    let days = agenda::build_days(&sources, false, now, tz, max_days);
+    // Apart, because days with only other people's classes would push them out of `days`.
+    let mine_days = agenda::build_days(&sources, true, now, tz, agenda::MAX_DAYS);
+
+    if let Some(min) = o.notify {
+        notify_due(p, &mine_days, now, min);
+    }
+    if o.notify_changes {
+        changes::announce(p, now.timestamp(), |list| list.iter().all(|n| desktop_notification("--category=calendar", &n.summary, &n.body)));
+    }
+
+    if o.json {
+        let out = match o.cmd.as_str() {
+            "courses" => json!({ "courses": course_list, "added": added_json }),
+            "next" => json!({ "next": agenda::next_item(&mine_days) }),
+            "status" => json!({ "has_url": !cfg.calendars.is_empty(), "timezone": tz.name(), "status": status, "calendars": calendars_json, "max_calendars": calendars::MAX, "added_look": cfg.added, "has_courses": !added_list.is_empty() }),
+            _ => json!({
+                "now": now.timestamp(),
+                "timezone": tz.name(),
+                "has_url": !cfg.calendars.is_empty(),
+                "status": status,
+                "calendars": calendars_json,
+                "max_calendars": calendars::MAX,
+                "added_look": cfg.added,
+                "days": days,
+                "mine_days": mine_days,
+                "next": agenda::next_item(&mine_days),
+                "has_courses": !added_list.is_empty(),
+                "courses": course_list,
+                "added": added_json,
+            }),
+        };
+        println!("{out}");
+        return Ok(());
+    }
+
+    let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    let paint = |code: &str, s: &str| if color { format!("\x1b[{code}m{s}\x1b[0m") } else { s.to_string() };
+    match o.cmd.as_str() {
+        "status" => {
+            println!("Time zone:  {}", tz.name());
+            let fmt = |t: Option<i64>| t.map(|t| DateTime::from_timestamp(t, 0).unwrap().with_timezone(&tz).format("%d.%m.%Y %H:%M").to_string()).unwrap_or_else(|| "never".into());
+            if cfg.calendars.is_empty() {
+                println!("Calendars:  none yet (todayclasses set-url <LINK>)");
+            }
+            let look = |colour: &str, mine: bool| format!("{}{}", if colour.is_empty() { String::new() } else { format!(", {colour}") }, if mine { "" } else { ", only shown" });
+            for (c, k) in cfg.calendars.iter().zip(&calendars_json) {
+                println!("\n[{}] {}{}", c.id, c.name, look(&c.colour, c.mine));
+                println!("    {}, updated {}, {} sessions", store::url_host(&c.url), fmt(k["last_success"].as_i64()), k["sessions"]);
+                if let Some(e) = k["last_error"].as_str() {
+                    println!("    Last error: {e}");
+                }
+            }
+            if !added_list.is_empty() {
+                println!("\n[{}] Added courses{}\n    {} courses", calendars::ADDED, look(&cfg.added.colour, cfg.added.mine), added_list.len());
+            }
+        }
+        "courses" => {
+            for c in &course_list {
+                let origin = if c.origin == "subscription" { if cfg.calendars.len() > 1 { format!("  [{}]", c.calendar_name) } else { String::new() } } else { format!("  [{}]", c.origin) };
+                let line = format!("{}  ({} left){origin}", c.title, c.sessions);
+                println!("{}", if c.hidden { paint("2", &format!("{line}  [hidden]")) } else { line });
+            }
+        }
+        "next" => match agenda::next_item(&mine_days) {
+            Some(i) if i.ongoing => println!("Now: {} until {}{}", i.title, i.end, loc(&i.location)),
+            Some(i) => {
+                // Calendar days from a day ahead, as in the headings.
+                let secs = i.start_ts - now.timestamp();
+                let away = mine_days.iter().find(|d| d.items.iter().any(|x| x.start_ts == i.start_ts && x.title == i.title)).map_or(0, |d| d.days_away);
+                let when = if secs > 86400 && away > 1 { format!("in {away} days") } else { relative(secs) };
+                println!("{when} {} {}{}", i.start, i.title, loc(&i.location))
+            }
+            None => println!("No upcoming classes"),
+        },
+        _ => {
+            if cfg.calendars.is_empty() && added_list.is_empty() {
+                println!("No calendar link yet. Add one with: todayclasses set-url <LINK>");
+                return Ok(());
+            }
+            if let Some(e) = &status.last_error {
+                eprintln!("{}", paint("33", &format!("Could not update: {e}")));
+            }
+            if days.is_empty() {
+                println!("No upcoming classes.");
+            }
+            for (i, d) in days.iter().enumerate() {
+                if i > 0 {
+                    println!();
+                }
+                println!("{}", paint("1;33", &d.heading));
+                for it in &d.items {
+                    let time = if it.all_day { "ALL DAY".to_string() } else if it.ongoing { format!("NOW–{}", it.end) } else { format!("{}–{}", it.start, it.end) };
+                    let mut title = it.title.clone();
+                    if it.cancelled {
+                        title = format!("{title} (cancelled)");
+                    }
+                    let room = if it.location.is_empty() { String::new() } else { paint("2", &format!("  {}", it.location)) };
+                    let title = if it.cancelled { paint("9", &title) } else { title };
+                    let title = if it.mine { title } else { format!("{title} [{}]", it.calendars.join(", ")) };
+                    println!("  {}  {title}{room}", paint("36", &format!("{time:<11}")));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read_stdin_or(text: &Option<String>, hint: &str) -> Result<String, String> {
+    if let Some(t) = text {
+        return Ok(t.clone());
+    }
+    if std::io::stdin().is_terminal() {
+        eprintln!("{hint}");
+    }
+    let mut s = String::new();
+    std::io::stdin().read_to_string(&mut s).map_err(|e| e.to_string())?;
+    Ok(s)
+}
+
+fn fmt_day(ts: i64) -> String {
+    DateTime::from_timestamp(ts, 0).unwrap().with_timezone(&store::system_tz()).format("%d.%m.%Y").to_string()
+}
+
+fn added_summary(a: &added::AddedCourse, now: i64) -> serde_json::Value {
+    json!({
+        "id": a.id,
+        "title": a.title,
+        "source": a.source,
+        "offering": a.offering,
+        "university": a.university,
+        "link": a.link,
+        "remaining": a.remaining(now),
+        "last_end": a.last_end(),
+        "check_error": a.check_error,
+    })
+}
+
+fn cmd_paste(o: &Opts, p: &Paths) -> Result<(), String> {
+    let title = o.name.clone().unwrap_or_else(|| o.args.join(" ")).trim().to_string();
+    if title.is_empty() {
+        return Err("give the course name: todayclasses paste <NAME> < timetable.txt".into());
+    }
+    let text = read_stdin_or(&o.text, "Paste one session per line, then press Ctrl+D:")?;
+    let cfg = Config::load(p)?;
+    let tz = store::pick_tz(o.tz.as_deref(), &cfg)?;
+    let sessions = added::parse_pasted(&text, tz)?;
+    let now = Utc::now().timestamp();
+    let total = sessions.len();
+    let upcoming = sessions.iter().filter(|s| s.end > now).count();
+    if upcoming == 0 {
+        return Err("all of these sessions are already over".into());
+    }
+    let id = added::short_id("p", &title);
+    let replaced = added::modify(p, now, |list| {
+        let before = list.len();
+        list.retain(|c| !(c.source == "pasted" && c.title.to_lowercase() == title.to_lowercase()));
+        let replaced = list.len() < before;
+        list.push(added::AddedCourse {
+            id: id.clone(),
+            title: title.clone(),
+            source: "pasted".into(),
+            link: None,
+            realisation_id: None,
+            offering: String::new(),
+            university: String::new(),
+            sessions,
+            added: now,
+            checked: now,
+            check_error: None,
+        });
+        Ok(replaced)
+    })?;
+    if o.json {
+        println!("{}", json!({ "ok": true, "id": id, "title": title, "sessions": total, "upcoming": upcoming, "replaced": replaced }));
+    } else {
+        println!("{} {title}: {total} sessions, {upcoming} still to come.", if replaced { "Replaced" } else { "Added" });
+    }
+    Ok(())
+}
+
+fn cmd_offerings(o: &Opts) -> Result<(), String> {
+    let link = o.args.first().ok_or("usage: todayclasses offerings <COURSE LINK>")?;
+    let found = studyguide::offerings(link)?;
+    let offs = &found.offerings;
+    let also = studyguide::also_checked(&found);
+    if o.json {
+        println!("{}", json!({ "offerings": offs, "also_checked": also }));
+        return Ok(());
+    }
+    if offs.is_empty() {
+        println!("No offerings are published for this course right now.");
+    }
+    if let Some(a) = &also {
+        println!("{a}");
+    }
+    for x in offs {
+        let when = match (x.first, x.last) {
+            (Some(a), Some(b)) => format!("{} – {}", fmt_day(a), fmt_day(b)),
+            _ => "no published sessions".into(),
+        };
+        println!("{:<16} {}  [{}]", x.code, x.name, x.university);
+        println!("{:<16} {} sessions to come · {when}", "", x.upcoming);
+    }
+    if offs.iter().filter(|x| x.upcoming > 0).count() > 1 {
+        println!("\nAdd one with: todayclasses add-link '{link}' --offering CODE");
+    }
+    Ok(())
+}
+
+fn cmd_add_link(o: &Opts, p: &Paths) -> Result<(), String> {
+    let link = o.args.first().ok_or("usage: todayclasses add-link <COURSE LINK> [--offering CODE]")?;
+    let found = studyguide::offerings(link)?;
+    let x = studyguide::choose(&found.offerings, o.offering.as_deref()).map_err(|e| match studyguide::also_checked(&found) {
+        Some(a) => format!("{}. {a}", e.trim_end_matches('.')),
+        None => e,
+    })?;
+    if x.upcoming == 0 {
+        return Err(format!("{} has no upcoming sessions", x.code));
+    }
+    let now = Utc::now().timestamp();
+    let title = o.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| x.course.clone());
+    let id = added::short_id("l", &format!("{}/{}", x.university, x.realisation_id));
+    let course = added::AddedCourse {
+        id: id.clone(),
+        title: title.clone(),
+        source: "link".into(),
+        link: Some(x.link.clone()),
+        realisation_id: Some(x.realisation_id.clone()),
+        offering: [x.code.as_str(), x.name.as_str()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
+        university: x.university.clone(),
+        sessions: x.sessions.clone(),
+        added: now,
+        checked: now,
+        check_error: None,
+    };
+    added::modify(p, now, |list| {
+        list.retain(|c| c.id != id);
+        list.push(course);
+        Ok(())
+    })?;
+    if o.json {
+        println!("{}", json!({ "ok": true, "id": id, "title": title, "sessions": x.sessions.len(), "upcoming": x.upcoming }));
+    } else {
+        println!("Added {title} ({}, {}): {} sessions to come.", x.code, x.university, x.upcoming);
+    }
+    Ok(())
+}
+
+fn cmd_added(o: &Opts, p: &Paths) -> Result<(), String> {
+    let now = Utc::now().timestamp();
+    let list = added::prune(p, now);
+    if o.json {
+        println!("{}", json!({ "added": list.iter().map(|a| added_summary(a, now)).collect::<Vec<_>>() }));
+        return Ok(());
+    }
+    if list.is_empty() {
+        println!("No added courses. Use todayclasses paste or todayclasses add-link.");
+    }
+    for a in &list {
+        let src = if a.source == "link" { format!("{} link", a.university) } else { "pasted".into() };
+        println!("{}  {}  ({src}, {} left, until {})", a.id, a.title, a.remaining(now), fmt_day(a.last_end()));
+        if let Some(e) = &a.check_error {
+            println!("{:<12}last check: {e}", "");
+        }
+    }
+    Ok(())
+}
+
+fn cmd_remove(o: &Opts, p: &Paths) -> Result<(), String> {
+    let key = o.args.join(" ").trim().to_string();
+    if key.is_empty() {
+        return Err("usage: todayclasses remove <ID or NAME>".into());
+    }
+    let now = Utc::now().timestamp();
+    let removed = added::modify(p, now, |list| {
+        let before = list.len();
+        list.retain(|c| c.id != key && c.title.to_lowercase() != key.to_lowercase());
+        Ok(before - list.len())
+    })?;
+    if removed == 0 {
+        return Err(format!("no added course \"{key}\"; see todayclasses added"));
+    }
+    if o.json { println!("{}", json!({ "ok": true, "removed": removed })) } else { println!("Removed {key}.") }
+    Ok(())
+}
+
+fn cmd_changes(o: &Opts, p: &Paths) -> Result<(), String> {
+    let now = Utc::now().timestamp();
+    if o.take {
+        let mut any = false;
+        changes::announce(p, now, |list| {
+            if o.json {
+                println!("{}", json!({ "notices": list }));
+            } else {
+                list.iter().for_each(|n| println!("{}\n{}\n", n.summary, n.body));
+            }
+            any = true;
+            true
+        });
+        if o.json && !any {
+            println!("{}", json!({ "notices": [] }));
+        }
+        return Ok(());
+    }
+    let list = changes::recent(p, now);
+    if o.json {
+        println!("{}", json!({ "changes": list }));
+        return Ok(());
+    }
+    if list.is_empty() {
+        println!("Nothing has changed during the last week.");
+    }
+    for c in &list {
+        println!("{}  {}", fmt_day(c.at), c.summary);
+        c.lines.iter().for_each(|l| println!("            {l}"));
+    }
+    Ok(())
+}
+
+/// Re-reads linked courses from the study guide, at most twice a day each.
+fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz) {
+    let due: Vec<added::AddedCourse> = added::load(p)
+        .into_iter()
+        .filter(|c| c.source == "link" && c.link.is_some() && now - c.checked >= added::LINK_RECHECK)
+        .collect();
+    if due.is_empty() {
+        return;
+    }
+    // Only one copy checks at a time; others carry on with saved sessions.
+    let Some(_guard) = store::lock(p, "links.lock", false) else { return };
+    let mut results = Vec::new();
+    for c in due {
+        let r = studyguide::offerings(c.link.as_deref().unwrap()).and_then(|found| {
+            found.offerings.into_iter()
+                .find(|x| Some(&x.realisation_id) == c.realisation_id.as_ref() && x.university == c.university)
+                .ok_or_else(|| "this offering is no longer published; keeping the saved sessions".to_string())
+        });
+        results.push((c.id, r));
+    }
+    let hidden = store::load_hidden(p).remove(calendars::ADDED).unwrap_or_default();
+    let mut changed = Vec::new();
+    let saved = added::modify(p, now, |list| {
+        for (id, r) in results {
+            let Some(c) = list.iter_mut().find(|c| c.id == id) else { continue };
+            c.checked = now;
+            match r {
+                Ok(x) if !x.sessions.is_empty() => {
+                    let before = added::occurrences(std::slice::from_ref(c));
+                    c.sessions = x.sessions;
+                    c.check_error = None;
+                    let after = added::occurrences(std::slice::from_ref(c));
+                    changed.extend(changes::compare(&before, &after, &hidden, now, i64::MAX, tz));
+                }
+                Ok(_) => c.check_error = Some("the study guide lists no sessions now; keeping the saved ones".into()),
+                Err(e) => {
+                    // Network trouble: try again in an hour rather than twelve.
+                    c.checked = now - added::LINK_RECHECK + 3600;
+                    c.check_error = Some(e);
+                }
+            }
+        }
+        Ok(())
+    });
+    if saved.is_ok() && cfg.added.mine {
+        changes::record(p, changed, now);
+    }
+}
+
+/// Whether the notification was shown. Plasma reads the body as simple HTML.
+fn desktop_notification(category: &str, summary: &str, body: &str) -> bool {
+    let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    std::process::Command::new("notify-send")
+        .args(["--app-name=Turku Classes", "--icon=todayclasses", category, "--", summary, &body])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn loc(l: &str) -> String {
+    if l.is_empty() { String::new() } else { format!(" · {l}") }
+}
+
+fn relative(secs: i64) -> String {
+    let m = (secs + 59) / 60;
+    match m {
+        ..=0 => "now".into(),
+        1..=59 => format!("in {m} min"),
+        60..=1439 => format!("in {}h {:02}min", m / 60, m % 60),
+        _ => format!("in {} days", m / 1440),
+    }
+}
+
+/// Sends one notification per class, shortly before it starts. A shared
+/// record means the tray icon and a desktop widget never both notify.
+fn notify_due(p: &Paths, days: &[agenda::Day], now: DateTime<Utc>, minutes: i64) {
+    if minutes <= 0 {
+        return;
+    }
+    let now_ts = now.timestamp();
+    let due: Vec<&agenda::Item> = days
+        .iter()
+        .flat_map(|d| &d.items)
+        .filter(|i| !i.cancelled && !i.all_day && i.start_ts > now_ts && i.start_ts - now_ts <= minutes * 60)
+        .collect();
+    if due.is_empty() {
+        return;
+    }
+    let Some(_guard) = store::lock(p, "notify.lock", true) else { return };
+    let file = p.cache.join("notified.json");
+    let mut sent: BTreeMap<String, i64> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    sent.retain(|_, ts| *ts > now_ts - 86400);
+    let mut changed = false;
+    for i in due {
+        let key = format!("{}|{}", i.start_ts, i.title);
+        if sent.contains_key(&key) {
+            continue;
+        }
+        let summary = format!("{} {}", i.title, relative(i.start_ts - now_ts));
+        let body = format!("{}–{}{}", i.start, i.end, loc(&i.location));
+        if desktop_notification("--category=reminder", &summary, &body) {
+            sent.insert(key, i.start_ts);
+            changed = true;
+        } // otherwise the next run, a minute later, tries again
+    }
+    if changed {
+        if let Ok(bytes) = serde_json::to_vec(&sent) {
+            let _ = store::write_atomic(&file, &bytes, true);
+        }
+    }
+}
+

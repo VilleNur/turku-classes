@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Keeps Turku Classes the same on several computers, through this folder's Git remote.
+#
+#   todayclasses-sync push               send this computer's commits
+#   todayclasses-sync pull               fetch new commits, then rebuild and reinstall
+#   todayclasses-sync pull --reinstall   the same, and reinstall even if nothing is new
+#
+# Both show the commits and ask first. Your timetable link, hidden courses and added courses are not touched.
+set -euo pipefail
+
+ask() { local a; read -rp "$1 [Y/n] " a || return 1; [[ ! $a =~ ^[Nn] ]]; }
+stop() { echo "$*" >&2; exit 1; }
+
+# Everything is in a function, read before it runs: a pull may replace this file.
+main() {
+  local todo=${1:-} remote scan
+  if [[ $todo != @(push|pull) ]]; then sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 1; fi
+
+  cd "$(dirname "$(readlink -f "$0")")"
+  [[ -e .git ]] || stop "$PWD is not a Git clone. Clone the repository and use the script in it."
+  [[ $(git branch --show-current) == main ]] || stop "This folder is not on the branch main. Nothing was changed."
+  remote=$(git remote | head -n 1)
+  [[ $remote ]] || stop "This folder has no Git remote."
+  git fetch --quiet "$remote" "+refs/heads/main:refs/remotes/$remote/main" ||
+    stop "Could not fetch from $remote. Nothing was changed."
+
+  local here="refs/heads/main" there="refs/remotes/$remote/main" ahead behind
+  ahead=$(git rev-list --count "$there..$here")
+  behind=$(git rev-list --count "$here..$there")
+  if ((ahead && behind)); then
+    stop "Both sides have new commits ($ahead here, $behind on $remote). Combine them first: git pull --rebase $remote main"
+  fi
+
+  case $todo in
+    push)
+      [[ -z $(git status --porcelain) ]] || echo "Note: changes that are not committed stay on this computer."
+      if ((behind)); then stop "$remote is newer. Run: todayclasses-sync pull"; fi
+      if ((!ahead)); then echo "Already the same."; exit 0; fi
+      git --no-pager log --oneline "$there..$here"
+      git --no-pager diff --stat "$there" "$here"
+      if command -v gitleaks >/dev/null; then
+        scan=$(gitleaks git --redact --no-banner --log-opts="$there..$here" . 2>&1) ||
+          { printf '%s\n' "$scan" >&2; stop "gitleaks found something, or failed. Nothing was sent."; }
+      else
+        echo "Not checked for passwords and keys: gitleaks is not installed."
+      fi
+      ask "Send these commits to $(git remote get-url "$remote")?" || exit 0
+      git push "$remote" "$here:$here"
+      echo "Sent. On the other computer: todayclasses-sync pull" ;;
+    pull)
+      if ((behind)); then
+        git --no-pager log --oneline "$here..$there"
+        ask "Fetch and install these commits?" || exit 0
+        git merge --quiet --ff-only "$there"
+      elif [[ ${2:-} != --reinstall ]]; then
+        echo "Nothing new."; exit 0
+      fi
+      bash linux/install.sh >/dev/null || stop "Installing failed. To try again: todayclasses-sync pull --reinstall"
+      echo "Installed $("$HOME/.local/bin/todayclasses" --version 2>/dev/null || echo "Turku Classes")."
+      if ask "Restart the Plasma panel now so the widget update shows?"; then
+        systemctl --user restart plasma-plasmashell
+      fi ;;
+  esac
+}
+
+main "$@"; exit

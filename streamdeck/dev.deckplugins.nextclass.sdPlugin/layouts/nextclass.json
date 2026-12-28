@@ -1,0 +1,12 @@
+{
+	"$schema": "https://schemas.elgato.com/streamdeck/plugins/layout.json",
+	"id": "dev.deckplugins.nextclass",
+	"items": [
+		{ "key": "icon", "type": "pixmap", "rect": [4, 20, 54, 54] },
+		{ "key": "title", "type": "text", "rect": [64, 3, 132, 19], "font": { "size": 14, "weight": 700 }, "alignment": "left", "color": "#90caf9", "text-overflow": "ellipsis" },
+		{ "key": "value", "type": "text", "rect": [64, 23, 132, 28], "font": { "size": 17, "weight": 700 }, "alignment": "left", "text-overflow": "ellipsis" },
+		{ "key": "detail", "type": "text", "rect": [64, 53, 132, 18], "font": { "size": 14, "weight": 400 }, "alignment": "left", "color": "#b0bec5" },
+		{ "key": "detail2", "type": "text", "rect": [64, 73, 132, 18], "font": { "size": 14, "weight": 600 }, "alignment": "left", "color": "#e0e0e0", "text-overflow": "ellipsis" },
+		{ "key": "progress", "type": "bar", "rect": [64, 93, 130, 5], "value": 0, "subtype": 0, "border_w": 0, "bar_bg_c": "#263238", "bar_fill_c": "#81c784", "enabled": false }
+	]
+}

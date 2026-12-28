@@ -1,0 +1,1479 @@
+//! Next Class — an OpenDeck key/dial showing your current or next class,
+//! with a live countdown, from the Turku Classes timetable (`todayclasses`).
+//!
+//! Key: press to step through the following classes, hold to go back to the
+//! next one and refresh. Dial: turn through upcoming classes, press/tap for the
+//! next one again, hold/long-touch as on the key.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use deck_sdk::{Deck, EventExt, svg_data_uri, xml_escape};
+use serde_json::{Value, json};
+
+const ACTION: &str = "dev.deckplugins.nextclass.next";
+/// After a failed read, try again this often.
+const FETCH_EVERY: Duration = Duration::from_secs(60);
+/// Reread anyway this often, in case a change was missed.
+const SAFETY_REFETCH: Duration = Duration::from_secs(30 * 60);
+const RENDER_EVERY: Duration = Duration::from_secs(10);
+const PULSE_EVERY: Duration = Duration::from_secs(1);
+const IDLE_RETURN: Duration = Duration::from_secs(20);
+/// The network is back about 4 s after a wake-up. A download before that fails,
+/// and Turku Classes then doesn't try again for a minute.
+const WAKE_WAIT: Duration = Duration::from_secs(8);
+/// For this long after a wake-up a failed download is not shown, because the
+/// next try usually works. The Turku Classes widget may also try too early.
+const WAKE_GRACE: Duration = Duration::from_secs(120);
+const LONG_PRESS: Duration = Duration::from_millis(600);
+const MAX_ITEMS: usize = 12;
+
+#[derive(Debug, Clone, Default)]
+struct Class {
+    title: String,
+    location: String,
+    /// The location in short, as todayclasses gives it: "AGO sh250".
+    room: String,
+    start: String,
+    end: String,
+    start_ts: i64,
+    end_ts: i64,
+    date: String,
+    /// "Today", "Tomorrow" or an English weekday, as todayclasses labels the day.
+    day_label: String,
+    /// A week or more ahead, so that the weekday alone would sound like the coming one.
+    far: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Agenda {
+    has_source: bool,
+    classes: Vec<Class>,
+    last_error: Option<String>,
+}
+
+enum Msg {
+    Deck(Value),
+    /// What a read gave, and whether someone had asked for a refresh.
+    Agenda(Result<Agenda, String>, bool),
+}
+
+enum Job {
+    /// Read the saved timetable, without the network.
+    Saved,
+    /// Read it, and download first when it is due or `refresh` asks for it.
+    Fetch { refresh: bool },
+}
+
+struct Instance {
+    context: Value,
+    controller: String,
+    settings: Value,
+    index: usize,
+    last_input: Instant,
+    /// When the key or dial was pressed; a turn while pressed clears it.
+    press_at: Option<Instant>,
+    /// This press has already counted as a hold, so letting go does nothing.
+    held: bool,
+    last_render: String,
+}
+
+impl Instance {
+    fn fi(&self) -> bool {
+        self.settings["lang"].as_str() == Some("fi")
+    }
+}
+
+struct App {
+    deck: Deck,
+    jobs: Sender<Job>,
+    instances: HashMap<String, Instance>,
+    agenda: Option<Agenda>,
+    error: Option<String>,
+    fetching: bool,
+    last_fetch: Option<Instant>,
+    /// What the last read was based on; see [`source_signature`].
+    last_source: Option<Vec<u128>>,
+    /// When the computer last woke up, until someone asks for a refresh.
+    woke_at: Option<Instant>,
+    /// Keys and dials that asked for a refresh and wait for its result.
+    waiting: Vec<Value>,
+}
+
+fn key(ctx: &Value) -> String {
+    match ctx {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Unix time; `NEXTCLASS_NOW` (unix seconds) pins it for tests.
+fn now_ts() -> i64 {
+    if let Some(t) = std::env::var("NEXTCLASS_NOW").ok().and_then(|s| s.parse().ok()) {
+        return t;
+    }
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// Unix seconds → "YYYY-MM-DDTHH:MM:SSZ" (for todayclasses --now in tests).
+fn rfc3339_utc(ts: i64) -> String {
+    let (days, sod) = (ts.div_euclid(86400), ts.rem_euclid(86400));
+    // Howard Hinnant's civil-from-days.
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", sod / 3600, sod % 3600 / 60, sod % 60)
+}
+
+// ---------- talking to todayclasses ----------
+
+fn find_binary() -> Option<PathBuf> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    // OpenDeck may be started without ~/.local/bin on PATH.
+    dirs.push(PathBuf::from(format!("{home}/.local/bin")));
+    dirs.push(PathBuf::from(format!("{home}/.cargo/bin")));
+    dirs.into_iter().map(|d| d.join("todayclasses")).find(|p| p.is_file())
+}
+
+/// Modification times of everything `todayclasses agenda` reads, plus today's
+/// date. When this is unchanged, its output is too (apart from the clock,
+/// which this plugin applies itself).
+fn source_signature() -> Vec<u128> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let dir = |var: &str, fallback: &str| std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| home.join(fallback));
+    let files = [
+        dir("XDG_CACHE_HOME", ".cache").join("todayclasses/calendar.json"),
+        dir("XDG_DATA_HOME", ".local/share").join("todayclasses/hidden.json"),
+        dir("XDG_DATA_HOME", ".local/share").join("todayclasses/added.json"),
+        dir("XDG_CONFIG_HOME", ".config").join("todayclasses/config.toml"),
+        find_binary().unwrap_or_default(),
+    ];
+    let mut sig: Vec<u128> = files
+        .iter()
+        .map(|f| {
+            std::fs::metadata(f)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos())
+        })
+        .collect();
+    sig.push(chrono::Datelike::num_days_from_ce(&chrono::Local::now().date_naive()) as u128);
+    sig
+}
+
+fn todayclasses(args: &[&str]) -> Result<std::process::Output, String> {
+    let bin = find_binary().ok_or("todayclasses is not installed")?;
+    let mut cmd = Command::new(bin);
+    cmd.args(args).stdin(Stdio::null());
+    if std::env::var("NEXTCLASS_NOW").is_ok() && args.first() == Some(&"agenda") {
+        cmd.args(["--now", &rfc3339_utc(now_ts())]);
+    }
+    cmd.output().map_err(|e| format!("could not run todayclasses: {e}"))
+}
+
+fn fetch(refresh: bool) -> Result<Agenda, String> {
+    if refresh {
+        let _ = todayclasses(&["refresh"]);
+    }
+    read_agenda(&[])
+}
+
+fn read_agenda(more: &[&str]) -> Result<Agenda, String> {
+    let out = todayclasses(&[&["agenda", "--json", "--days", "5"], more].concat())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("todayclasses output: {e}"))?;
+    Ok(parse_agenda(&v))
+}
+
+fn parse_agenda(v: &Value) -> Agenda {
+    let mut classes = Vec::new();
+    // Not "days": that has other people's calendars too.
+    for day in v["mine_days"].as_array().into_iter().flatten() {
+        for it in day["items"].as_array().into_iter().flatten() {
+            if it["cancelled"].as_bool().unwrap_or(false) || it["all_day"].as_bool().unwrap_or(false) {
+                continue;
+            }
+            let s = |k: &str| it[k].as_str().unwrap_or("").to_string();
+            classes.push(Class {
+                title: s("title"),
+                location: s("location"),
+                room: s("room"),
+                start: s("start"),
+                end: s("end"),
+                start_ts: it["start_ts"].as_i64().unwrap_or(0),
+                end_ts: it["end_ts"].as_i64().unwrap_or(0),
+                date: day["date"].as_str().unwrap_or("").to_string(),
+                day_label: day["label"].as_str().unwrap_or("").to_string(),
+                far: day["far"].as_bool().unwrap_or(false),
+            });
+        }
+    }
+    classes.sort_by_key(|c| c.start_ts);
+    let has_source = v["has_url"].as_bool().unwrap_or(false) || v["added"].as_array().is_some_and(|a| !a.is_empty());
+    let last_error = v["calendars"].as_array().into_iter().flatten().filter(|c| c["mine"] == true).find_map(|c| c["last_error"].as_str());
+    Agenda { has_source, classes, last_error: last_error.map(String::from) }
+}
+
+// ---------- wording ----------
+
+fn tr(fi: bool, en: &'static str, fin: &'static str) -> &'static str {
+    if fi { fin } else { en }
+}
+
+fn weekday_short(english: &str, fi: bool) -> &'static str {
+    let i = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].iter().position(|d| *d == english);
+    match i {
+        Some(i) if fi => ["Ma", "Ti", "Ke", "To", "Pe", "La", "Su"][i],
+        Some(i) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i],
+        None => "",
+    }
+}
+
+fn short_date(date: &str) -> String {
+    let p: Vec<&str> = date.split('-').collect();
+    if p.len() == 3 { format!("{}.{}.", p[2].trim_start_matches('0'), p[1].trim_start_matches('0')) } else { String::new() }
+}
+
+/// Whether a word is a course or group code, such as "MATH1234-3001", "TKO_2100" or Turku AMK's "TE00AB12-3001".
+fn is_code(word: &str) -> bool {
+    let w = word.trim_matches(|c: char| !c.is_alphanumeric());
+    let letters = w.chars().take_while(char::is_ascii_uppercase).count();
+    let rest = w[letters..].trim_start_matches(['_', '-']);
+    let shape: String = w.chars().take(9).map(|c| if c.is_ascii_uppercase() { 'A' } else if c.is_ascii_digit() { '0' } else { c }).collect();
+    if shape == "AA00AA00" || shape == "AA00AA00-" {
+        return true;
+    }
+    letters >= 2 && rest.chars().take_while(char::is_ascii_digit).count() >= 3 && !rest.contains(char::is_lowercase)
+}
+
+/// A course name as the setting `name` wants it: "full", "nocode" (without
+/// course codes) or else short (also without what follows a comma, a colon, a
+/// bracket or a dash). A name that would disappear stays as it is.
+fn trim_name(title: &str, mode: &str) -> String {
+    if mode == "full" {
+        return title.to_string();
+    }
+    let no_code = title.split_whitespace().filter(|w| !is_code(w)).collect::<Vec<_>>().join(" ");
+    let no_code = no_code.trim_matches([' ', ',', ';', ':', '-', '–', '/']);
+    let no_code = if no_code.is_empty() { title } else { no_code };
+    if mode == "nocode" {
+        return no_code.to_string();
+    }
+    let end = [", ", "; ", ": ", " (", " - ", " – "].iter().filter_map(|p| no_code.find(p)).filter(|&i| i > 0).min();
+    no_code[..end.unwrap_or(no_code.len())].to_string()
+}
+
+/// The name to show for `c`. Two different courses never get the same name:
+/// then more of it is shown ("Statistics, lecture" and "Statistics, exercises").
+fn shown_name(c: &Class, all: &[Class], s: &Value) -> String {
+    let first = s["name"].as_str().unwrap_or("short");
+    for mode in [first, "nocode"] {
+        let name = trim_name(&c.title, mode);
+        if !all.iter().any(|o| o.title != c.title && trim_name(&o.title, mode) == name) {
+            return name;
+        }
+    }
+    c.title.clone()
+}
+
+fn duration_text(mins: i64) -> String {
+    if mins < 60 {
+        format!("{mins} min")
+    } else if mins % 60 == 0 || mins >= 180 {
+        format!("{} h", (mins + 30) / 60)
+    } else {
+        format!("{} h {} min", mins / 60, mins % 60)
+    }
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Phase {
+    Ongoing,
+    Soon,
+    Later,
+}
+
+/// From this many minutes before a class the top line counts down to it.
+const COUNTDOWN_MINS: i64 = 90;
+
+/// (status line, phase, progress 0–100 while ongoing)
+fn status(c: &Class, now: i64, fi: bool) -> (String, Phase, f64) {
+    if c.start_ts <= now && now < c.end_ts {
+        let left = (c.end_ts - now + 59) / 60;
+        let progress = (now - c.start_ts) as f64 * 100.0 / (c.end_ts - c.start_ts).max(1) as f64;
+        let text = if fi { format!("Nyt · {} jäljellä", duration_text(left)) } else { format!("Now · {} left", duration_text(left)) };
+        return (text, Phase::Ongoing, progress);
+    }
+    let mins = minutes_to(c, now);
+    if mins <= 0 {
+        return (tr(fi, "Starting", "Alkaa").into(), Phase::Soon, 0.0);
+    }
+    if mins <= COUNTDOWN_MINS {
+        let phase = if mins <= 15 { Phase::Soon } else { Phase::Later };
+        let text = if fi { format!("{} päästä", duration_text(mins)) } else { format!("in {}", duration_text(mins)) };
+        return (text, phase, 0.0);
+    }
+    (format!("{} {}", day_text(c, fi), c.start), Phase::Later, 0.0)
+}
+
+/// "Today", "Tomorrow", "Fri" or, from a week ahead, "Fri 15.1."
+fn day_text(c: &Class, fi: bool) -> String {
+    match c.day_label.as_str() {
+        "Today" => tr(fi, "Today", "Tänään").to_string(),
+        "Tomorrow" => tr(fi, "Tomorrow", "Huomenna").to_string(),
+        other if c.far => format!("{} {}", weekday_short(other, fi), short_date(&c.date)),
+        other => weekday_short(other, fi).to_string(),
+    }
+}
+
+/// "10:15–12": a full hour at the end needs no minutes.
+fn times_short(c: &Class) -> String {
+    format!("{}–{}", c.start, c.end.strip_suffix(":00").unwrap_or(&c.end))
+}
+
+/// The room as the settings want it; empty when it is hidden.
+fn shown_room(c: &Class, s: &Value) -> String {
+    match s["room"].as_str() {
+        Some("hidden") => String::new(),
+        Some("full") => c.location.clone(),
+        _ => c.room.clone(),
+    }
+}
+
+fn minutes_to(c: &Class, now: i64) -> i64 {
+    (c.start_ts - now + 59) / 60
+}
+
+fn seconds(s:&Value,k:&str,d:u64)->u64{
+    s[k].as_str().and_then(|v|v.parse().ok()).unwrap_or(d).min(3600)
+}
+fn reminder(c:&Class,s:&Value,now:i64)->Option<&'static str>{
+    if s["classColors"]==false || now>=c.end_ts{return None}
+    if now>=c.start_ts{return Some("ongoing")}
+    if c.start_ts-now<=seconds(s,"lead",15) as i64*60{return Some("soon")}
+    let local=|t|chrono::DateTime::from_timestamp(t,0).map(|d|d.with_timezone(&chrono::Local).date_naive());
+    match (local(c.start_ts)?-local(now)?).num_days(){0=>Some("today"),1=>Some("tomorrow"),_=>None}
+}
+/// The key pulses while a class is "starting soon" and the pulse option is on.
+fn pulses(c:&Class,s:&Value,now:i64)->bool{
+    s["pulse"]==true && reminder(c,s,now)==Some("soon")
+}
+/// One breath every 4 s, redrawn each second: faint, medium, strong, medium.
+fn pulse_opacity(now:i64)->&'static str{
+    ["0.18","0.38","0.62","0.38"][now.rem_euclid(4) as usize]
+}
+fn day_color<'a>(c:&Class,s:&'a Value)->Option<&'a str>{
+    let k=reminder(c,s,now_ts())?;
+    let default=match k{"today"=>"#ffb64d","tomorrow"=>"#56caff","soon"=>"#ff716c",_=>"#72deaa"};
+    let col=s[k].as_str().unwrap_or(default);
+    (col.len()==7 && col.starts_with('#') && col[1..].bytes().all(|v|v.is_ascii_hexdigit())).then_some(col)
+}
+/// Where the start and end are shown, unless the top line counts down.
+#[derive(PartialEq, Clone, Copy)]
+enum Times {
+    /// On the top line, the end only if there is room for it.
+    Line,
+    /// Only the start, on the top line.
+    Start,
+    /// Under the name.
+    Below,
+}
+
+/// The top line, and whether it says when the class starts.
+fn header(c: &Class, now: i64, fi: bool, times: Times) -> (String, bool, Phase, f64) {
+    let (text, phase, progress) = status(c, now, fi);
+    let both = format!("{} {}", day_text(c, fi), times_short(c));
+    let (line, has_start) = match times {
+        _ if minutes_to(c, now) <= COUNTDOWN_MINS => (text, false),
+        Times::Below => (day_text(c, fi), false),
+        // In a week or more the end doesn't matter yet.
+        Times::Line if !c.far && text_width(&both) * 14.0 <= ROOM => (both, true),
+        _ => (text, true),
+    };
+    (line, has_start, phase, progress)
+}
+fn phase_color(p: Phase) -> &'static str {
+    match p {
+        Phase::Ongoing => "#81c784",
+        Phase::Soon => "#ffb74d",
+        Phase::Later => "#90caf9",
+    }
+}
+
+/// How wide bold text is at most, in units of its font size.
+fn text_width(s: &str) -> f64 {
+    let em = |c: char| match c {
+        ' ' | '.' | ',' | ':' | ';' | '!' | '·' | '\'' | '’' | 'i' | 'j' | 'l' => 0.31,
+        '-' | '(' | ')' | 'J' => 0.35,
+        't' | 'r' | 'f' | 'I' | '/' => 0.46,
+        's' | 'š' | 'z' | 'ž' | 'c' | '–' | '"' | '?' => 0.53,
+        '0'..='9' | 'a' | 'ä' | 'å' | 'e' | 'é' | 'v' | 'x' | 'y' | 'E' | 'F' | 'L' | 'S' | 'Š' | 'T' | 'Z' | 'Ž' | '+' => 0.6,
+        'A' | 'Å' | 'Ä' | 'B' | 'C' | 'K' | 'P' | 'R' | 'V' | 'X' | 'Y' => 0.7,
+        'w' | '…' | '&' | 'ß' => 0.9,
+        'm' | 'M' | 'W' | '%' | '—' | 'æ' | 'Æ' | 'œ' | 'Œ' => 1.0,
+        c if c.is_lowercase() => 0.66,
+        c if c.is_uppercase() => 0.82,
+        _ => 1.25, // emoji are the widest
+    };
+    s.chars().map(em).sum()
+}
+
+/// The width for text on a key, clear of the coloured frame.
+const ROOM: f64 = 132.0;
+
+/// `s` ending in "…", shortened to `room` (see [`text_width`]).
+fn shorten(s: &str, room: f64) -> String {
+    let mut s = s.to_string();
+    while text_width(&s) + text_width("…") > room && s.pop().is_some() {}
+    s.trim_end().to_string() + "…"
+}
+
+/// One line of text at most `room` wide, and its font size: smaller if it is
+/// too long, then shortened.
+fn one_line(s: &str, room: f64, largest: f64, smallest: f64) -> (String, f64) {
+    let size = (room / text_width(s).max(0.1)).clamp(smallest, largest);
+    let fits = text_width(s) * size <= room + 0.01;
+    (if fits { s.to_string() } else { shorten(s, room / size) }, size)
+}
+
+fn widest(lines: &[String]) -> f64 {
+    lines.iter().map(|l| text_width(l)).fold(0.1, f64::max)
+}
+
+/// Split words over `n` lines so that the longest line is as short as possible.
+fn split(words: &[&str], n: usize) -> Vec<String> {
+    if n < 2 || words.len() < 2 {
+        return vec![words.join(" ")];
+    }
+    (1..words.len())
+        .map(|i| {
+            let mut lines = vec![words[..i].join(" ")];
+            lines.extend(split(&words[i..], n - 1));
+            lines
+        })
+        .min_by(|a, b| widest(a).total_cmp(&widest(b)))
+        .unwrap()
+}
+
+/// Where to break a word so that `fits` accepts the part before it: after its
+/// own hyphen or slash, or else before a consonant and a vowel, as in Finnish
+/// ("tie-teel-li-nen"). Codes such as "DTEK2042" stay whole.
+fn break_point(word: &str, fits: impl Fn(&str) -> bool) -> Option<usize> {
+    let vowel = |c: char| "aeiouyåäöéü".contains(c.to_lowercase().next().unwrap_or(c));
+    let c: Vec<(usize, char)> = word.char_indices().collect();
+    let last = |good: &dyn Fn(usize) -> bool| (3..c.len().saturating_sub(2)).rev().filter(|&i| good(i)).map(|i| c[i].0).find(|&i| fits(&word[..i]));
+    let code = c.iter().any(|(_, c)| c.is_ascii_digit());
+    let psy = |i: usize| word[c[i].0..].to_lowercase().starts_with("psy");
+    last(&|i| OWN_BREAK.contains(&c[i - 1].1)).or_else(|| {
+        last(&|i| !code && c[i - 1].1.is_alphabetic() && c[i].1.is_alphabetic() && !vowel(c[i].1) && (psy(i) || (vowel(c[i + 1].1) && !psy(i - 1))))
+    })
+}
+
+/// Characters after which a word can be broken without adding a hyphen.
+const OWN_BREAK: [char; 3] = ['-', '–', '/'];
+
+/// Fill lines of `room`, breaking the words that are longer than a line.
+fn fill(words: &[&str], room: f64) -> Vec<String> {
+    let fits = |s: &str| text_width(s) <= room;
+    let mut lines = vec![String::new()];
+    for word in words {
+        let mut rest = *word;
+        loop {
+            let line = lines.last_mut().unwrap();
+            let start = if line.is_empty() { String::new() } else { format!("{line} ") };
+            let part = |p: &str| if p.ends_with(OWN_BREAK) { format!("{start}{p}") } else { format!("{start}{p}-") };
+            if fits(&format!("{start}{rest}")) {
+                *line = format!("{start}{rest}");
+                break;
+            }
+            let at = if fits(rest) { None } else { break_point(rest, |p| fits(&part(p))) };
+            if let Some(i) = at {
+                *line = part(&rest[..i]);
+                rest = &rest[i..];
+            } else if line.is_empty() {
+                *line = rest.to_string(); // can't be broken; too long
+                break;
+            }
+            lines.push(String::new());
+        }
+    }
+    lines
+}
+
+/// Line spacing, in units of the font size.
+const LEADING: f64 = 1.13;
+
+/// The largest font with which `n` lines fit in `height`. Letters reach 0.72 em
+/// above the line and 0.2 em below it.
+fn largest_font(n: usize, height: f64) -> f64 {
+    (height / (0.92 + LEADING * (n as f64 - 1.0))).min(if n > 2 { 21.0 } else { 24.0 })
+}
+
+/// A name as one to three lines in the space of `height`, and their font size,
+/// as large as possible. Text under 14 px can't be read on the key, so rather
+/// than that, long words are broken and the rest is cut.
+fn name_lines(name: &str, height: f64) -> (Vec<String>, f64) {
+    // No key holds more than this, and laying out a text without end takes long.
+    let start: String = name.chars().take(120).collect();
+    let words: Vec<&str> = start.split_whitespace().collect();
+    let mut best = (vec![String::new()], 0.0);
+    for n in 1..=3 {
+        let lines = split(&words, n);
+        let size = largest_font(lines.len(), height).min(ROOM / widest(&lines));
+        // One more line only if it makes the text clearly larger.
+        if size > best.1 + 0.5 {
+            best = (lines, size);
+        }
+    }
+    // Whole words are easier to read, but not when that makes them small.
+    if best.1 >= 16.0 {
+        return best;
+    }
+    // Two lines at a good size are better than a word in three pieces.
+    for (most, smallest) in [(2, 18), (3, 14)] {
+        for size in (smallest..=24).rev().map(f64::from).filter(|&size| size > best.1) {
+            let lines = fill(&words, ROOM / size);
+            if lines.len() <= most && size <= largest_font(lines.len(), height) && widest(&lines) <= ROOM / size {
+                return (lines, size);
+            }
+        }
+    }
+    if best.1 >= 14.0 {
+        return best;
+    }
+    let (room, size) = (ROOM / 14.0, 14.0);
+    let mut lines = fill(&words, room);
+    if lines.len() > 3 {
+        let last = if lines[2].ends_with('-') { lines[2].trim_end_matches('-').to_string() } else { format!("{} {}", lines[2], lines[3]) };
+        lines.truncate(2);
+        lines.push(shorten(&last, room));
+    }
+    (lines.iter().map(|l| if text_width(l) > room { shorten(l, room) } else { l.clone() }).collect(), size)
+}
+
+/// A small clock whose hands show the class's start time.
+fn clock_svg(hhmm: &str, color: &str) -> String {
+    let h: f64 = hhmm.get(..2).and_then(|x| x.parse().ok()).unwrap_or(0.0);
+    let m: f64 = hhmm.get(3..5).and_then(|x| x.parse().ok()).unwrap_or(0.0);
+    let ah = ((h % 12.0) + m / 60.0) * 30.0;
+    let am = m * 6.0;
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="#1c2733" stroke="{color}" stroke-width="5"/><g stroke="#ffffff" stroke-linecap="round"><line x1="32" y1="32" x2="32" y2="17" stroke-width="5" transform="rotate({ah:.0} 32 32)"/><line x1="32" y1="32" x2="32" y2="11" stroke-width="3" transform="rotate({am:.0} 32 32)"/></g><circle cx="32" cy="32" r="3.5" fill="{color}"/></svg>"##
+    )
+}
+
+// ---------- rendering ----------
+
+/// A red "!" in the bottom left corner, for a timetable that couldn't be updated. It goes
+/// before the last `</svg>`: the empty screen has the logo's own one inside.
+fn stale_badge(mut svg: String) -> String {
+    if let Some(i) = svg.rfind("</svg>") {
+        svg.insert_str(i, r##"<g font-family="Noto Sans, Cantarell, sans-serif" font-weight="700"><circle cx="16" cy="121" r="9" fill="#ef4444"/><text x="16" y="126" font-size="14" text-anchor="middle" fill="white">!</text></g>"##);
+    }
+    svg
+}
+enum Screen<'a> {
+    /// Nothing to show (no link, no classes, loading, Turku Classes missing):
+    /// just a small dimmed icon. The reason is in the property inspector.
+    Empty,
+    Class(&'a Class, usize, usize),
+}
+
+fn screen<'a>(app: &'a App, inst: &Instance) -> Screen<'a> {
+    let Some(a) = &app.agenda else { return Screen::Empty };
+    if !a.has_source {
+        return Screen::Empty;
+    }
+    let now = now_ts();
+    let upcoming: Vec<&Class> = a.classes.iter().filter(|c| c.end_ts > now).take(MAX_ITEMS).collect();
+    if upcoming.is_empty() {
+        return Screen::Empty;
+    }
+    let i = inst.index.min(upcoming.len() - 1);
+    Screen::Class(upcoming[i], i, upcoming.len())
+}
+
+/// The Turku Classes logo (the orange), a little dimmed, for the empty state.
+const LOGO: &str = include_str!("../dev.deckplugins.nextclass.sdPlugin/icons/todayclasses.svg");
+
+fn idle_icon(x: f64, y: f64, size: f64) -> String {
+    // The logo is a 64×64 SVG; nest it as a positioned <svg>.
+    let inner = LOGO.trim().replacen("<svg ", &format!(r#"<svg x="{x}" y="{y}" opacity="0.8" "#), 1);
+    inner.replacen(r#"width="64" height="64""#, &format!(r#"width="{size}" height="{size}""#), 1)
+}
+
+fn render_key(app: &App, inst: &Instance) -> String {
+    let fi = inst.fi();
+    let mut body = String::new();
+    let t = |x: f64, y: f64, size: f64, weight: u32, color: &str, s: &str| {
+        format!(
+            r#"<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" text-anchor="middle" fill="{color}">{}</text>"#,
+            xml_escape(s)
+        )
+    };
+    match screen(app, inst) {
+        Screen::Empty => body += &idle_icon(44.0, 44.0, 56.0),
+        Screen::Class(c, i, n) => {
+            let s = &inst.settings;
+            let times = times_short(c);
+            let name = shown_name(c, app.agenda.as_ref().map_or(&[], |a| &a.classes), s);
+            let room = shown_room(c, s);
+            let place = match s["time"].as_str() {
+                Some("below") => Times::Below,
+                Some("top") => Times::Start,
+                _ => Times::Line,
+            };
+            let (line, has_start, phase, progress) = header(c, now_ts(), fi, place);
+            let color = day_color(c, s).unwrap_or(phase_color(phase));
+            // During a class the colour and the bar say "now" too, so a long line can leave it out.
+            let line = match line.split_once(" · ") {
+                Some((_, left)) if text_width(&line) * 14.0 > ROOM => left.to_string(),
+                _ => line,
+            };
+            let (line, size) = one_line(&line, ROOM, 19.0, 13.0);
+            body += &format!(r#"<rect width="144" height="30" fill="{color}" opacity="0.18"/>"#);
+            body += &t(72.0, 15.0 + size * 0.36, size, 700, color, &line);
+
+            // The rows under the name. What is already on the key is left out.
+            let mut rows: Vec<&str> = Vec::new();
+            if !has_start {
+                rows.push(&times);
+            }
+            if !room.is_empty() {
+                rows.push(&room);
+            }
+            let number = if i > 0 { format!("{}/{n}", i + 1) } else { String::new() };
+            let stale = app.stale();
+            if rows.is_empty() && (i > 0 || stale) {
+                rows.push("");
+            }
+            let row_y = |k: usize| 126.0 - 22.0 * (rows.len() - 1 - k) as f64;
+
+            let (top, bottom) = (33.0, if rows.is_empty() { 134.0 } else { row_y(0) - 16.0 });
+            let (lines, size) = name_lines(&name, bottom - top);
+            let tall = size * (0.92 + LEADING * (lines.len() - 1) as f64);
+            let first = top + (bottom - top - tall) / 2.0 + size * 0.72;
+            for (k, l) in lines.iter().enumerate() {
+                body += &t(72.0, first + k as f64 * size * LEADING, size, 700, "#ffffff", l);
+            }
+            for (k, row) in rows.iter().enumerate() {
+                // The number of the class shares the first row.
+                let taken = if k == 0 && i > 0 { text_width(&number) * 14.0 + 7.0 } else { 0.0 };
+                if taken > 0.0 {
+                    body += &format!(r##"<text x="138" y="{}" font-size="14" font-weight="600" text-anchor="end" fill="#90a4ae">{number}</text>"##, row_y(k));
+                }
+                // The red "!" is left of the last one.
+                let badge = if stale && k == rows.len() - 1 { 22.0 } else { 0.0 };
+                let (text, size) = one_line(row, ROOM - taken - badge, 17.0, 14.0);
+                body += &t(72.0 + (badge - taken) / 2.0, row_y(k), size, 600, if *row == times { "#cfd8dc" } else { "#eceff1" }, &text);
+            }
+            if phase == Phase::Ongoing {
+                body += &format!(
+                    r##"<rect x="0" y="139" width="144" height="5" fill="#263238"/><rect x="0" y="139" width="{:.1}" height="5" fill="{color}"/>"##,
+                    progress * 1.44
+                );
+            }
+        }
+    }
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144"><rect width="144" height="144" fill="#0d1117"/><g font-family="Noto Sans, Cantarell, sans-serif">{body}</g></svg>"##
+    )
+}
+
+fn render_strip(app: &App, inst: &Instance) -> Value {
+    let fi = inst.fi();
+    match screen(app, inst) {
+        Screen::Empty => json!({
+            "icon": svg_data_uri(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">{}</svg>"#, idle_icon(0.0, 0.0, 72.0))),
+            "title": {"value": ""},
+            "value": {"value": ""},
+            "detail": {"value": ""},
+            "detail2": {"value": ""},
+            "progress": {"value": 0, "enabled": false},
+        }),
+        Screen::Class(c, i, n) => {
+            // The strip has a line of its own for the times.
+            let place = if inst.settings["time"] == "top" { Times::Start } else { Times::Below };
+            let (line, has_start, phase, progress) = header(c, now_ts(), fi, place);
+            let color = day_color(c,&inst.settings).unwrap_or(phase_color(phase));
+            let room = shown_room(c, &inst.settings);
+            let times = times_short(c);
+            let (detail, detail2) = if has_start { (room.as_str(), "") } else { (times.as_str(), room.as_str()) };
+            let name = shown_name(c, app.agenda.as_ref().map_or(&[], |a| &a.classes), &inst.settings);
+            let pos = if i > 0 { format!("  {}/{n}", i + 1) } else { String::new() };
+            json!({
+                "icon": svg_data_uri(&clock_svg(&c.start, color)),
+                "title": {"value": format!("{line}{pos}"), "color": color},
+                "value": {"value": name},
+                "detail": {"value": detail},
+                "detail2": {"value": detail2},
+                "progress": {"value": progress, "enabled": phase == Phase::Ongoing, "bar_fill_c": color},
+            })
+        }
+    }
+}
+
+impl App {
+    fn render(&mut self, ctx: &str) {
+        let Some(inst) = self.instances.get(ctx) else { return };
+        if inst.controller == "Encoder" {
+            let mut fb = render_strip(self, inst);
+            if let Screen::Class(c,_,_)=screen(self,inst) && let Some(color)=day_color(c,&inst.settings){fb["value"]["color"]=json!(color);}
+            if self.stale(){fb["title"]=json!({"value":"Stale timetable","color":"#ff735a"});}
+            let sig = fb.to_string();
+            if sig != inst.last_render {
+                self.deck.set_feedback(&inst.context, fb);
+                self.instances.get_mut(ctx).unwrap().last_render = sig;
+            }
+        } else {
+            let mut svg = render_key(self, inst);
+            if let Screen::Class(c,_,_)=screen(self,inst) && let Some(color)=day_color(c,&inst.settings){
+                let pulse=pulses(c,&inst.settings,now_ts());
+                let style=inst.settings["style"].as_str().unwrap_or("border");
+                if style=="border"{svg=deck_sdk::frame(svg,color);}
+                if style=="fill" || pulse{
+                    let opacity=if pulse{pulse_opacity(now_ts())}else{"0.23"};
+                    svg=svg.replacen("<g font-family",&format!(r#"<rect width="144" height="144" fill="{color}" opacity="{opacity}"/><g font-family"#),1);
+                }
+            }
+            if self.stale(){
+                svg=stale_badge(svg);
+            }
+            if svg != inst.last_render {
+                self.deck.set_image(&inst.context, &svg_data_uri(&svg));
+                self.instances.get_mut(ctx).unwrap().last_render = svg;
+            }
+        }
+    }
+
+    fn render_all(&mut self) {
+        let keys: Vec<String> = self.instances.keys().cloned().collect();
+        for k in keys {
+            self.render(&k);
+        }
+    }
+
+    fn woke_within(&self, time: Duration) -> bool {
+        self.woke_at.is_some_and(|t| t.elapsed() < time)
+    }
+
+    /// Whether the timetable couldn't be read or updated last time.
+    fn failed(&self) -> bool {
+        self.error.is_some() || self.agenda.as_ref().is_some_and(|a| a.last_error.is_some())
+    }
+
+    /// Whether to mark the timetable as out of date.
+    fn stale(&self) -> bool {
+        self.error.is_some() || (self.failed() && !self.woke_within(WAKE_GRACE))
+    }
+
+    fn request(&mut self, refresh: bool) {
+        if self.fetching && !refresh {
+            return;
+        }
+        if refresh {
+            self.woke_at = None; // someone asked, so show it if this fails
+        }
+        self.fetching = true;
+        self.last_fetch = Some(Instant::now());
+        let _ = self.jobs.send(Job::Fetch { refresh });
+    }
+
+    fn upcoming_count(&self) -> usize {
+        let now = now_ts();
+        self.agenda.as_ref().map(|a| a.classes.iter().filter(|c| c.end_ts > now).take(MAX_ITEMS).count()).unwrap_or(0)
+    }
+
+    fn step(&mut self, ctx: &str, delta: i64, wrap_around: bool) {
+        let n = self.upcoming_count();
+        if let Some(inst) = self.instances.get_mut(ctx) {
+            if n > 0 {
+                let i = inst.index as i64 + delta;
+                inst.index = if wrap_around { i.rem_euclid(n as i64) as usize } else { i.clamp(0, n as i64 - 1) as usize };
+            }
+            inst.last_input = Instant::now();
+        }
+        self.render(ctx);
+    }
+
+    /// A long press, as chosen in the settings: back to the next class ("next"),
+    /// download the timetable ("refresh"), or else both.
+    fn hold(&mut self, ctx: &str) {
+        let Some(inst) = self.instances.get_mut(ctx) else { return };
+        let context = inst.context.clone();
+        let what = inst.settings["hold"].as_str().unwrap_or("both").to_string();
+        if what != "refresh" {
+            inst.index = 0;
+            self.render(ctx);
+        }
+        if what != "next" {
+            self.refresh_for(context);
+        }
+    }
+
+    /// Refresh for a key or dial, which gets a tick or a warning when it's done.
+    fn refresh_for(&mut self, context: Value) {
+        self.waiting.push(context);
+        self.request(true);
+    }
+
+    /// Take in what a read gave.
+    fn receive(&mut self, result: Result<Agenda, String>, refreshed: bool) {
+        self.fetching = false;
+        match result {
+            Ok(a) => {
+                self.agenda = Some(a);
+                self.error = None;
+            }
+            Err(e) => {
+                self.deck.log(&format!("nextclass: {e}"));
+                self.error = Some(e);
+            }
+        }
+        self.render_all();
+        if refreshed {
+            for context in std::mem::take(&mut self.waiting) {
+                if self.failed() { self.deck.show_alert(&context) } else { self.deck.show_ok(&context) }
+            }
+        }
+    }
+
+    /// How long until something that is pressed now counts as held.
+    fn until_hold(&self) -> Option<Duration> {
+        self.instances.values().filter_map(|i| i.press_at).map(|t| LONG_PRESS.saturating_sub(t.elapsed())).min()
+    }
+
+    /// Hold what has been pressed long enough, without waiting for it to be let go.
+    fn check_holds(&mut self) {
+        let long = |i: &Instance| i.press_at.is_some_and(|t| t.elapsed() >= LONG_PRESS);
+        let due: Vec<String> = self.instances.iter().filter(|(_, i)| long(i)).map(|(k, _)| k.clone()).collect();
+        for ctx in due {
+            let inst = self.instances.get_mut(&ctx).unwrap();
+            inst.press_at = None;
+            inst.held = true;
+            self.hold(&ctx);
+        }
+    }
+
+    fn pi_status(&self, context: &Value) {
+        let (status, last_error) = match (&self.agenda, &self.error) {
+            (_, Some(e)) => (e.clone(), None),
+            (Some(a), None) if !a.has_source => ("No calendar link set in Turku Classes yet, so the key shows only the Turku Classes logo.".to_string(), None),
+            (Some(a), None) => {
+                let now = now_ts();
+                let status = match (self.upcoming_count(), a.classes.iter().find(|c| c.end_ts > now)) {
+                    (n, Some(c)) => format!("{n} upcoming class{}, the next: {} {}", if n == 1 { "" } else { "es" }, day_text(c, false), times_short(c)),
+                    _ => "No upcoming classes, so the key shows only the Turku Classes logo.".to_string(),
+                };
+                (status, a.last_error.clone())
+            }
+            (None, None) => ("Loading…".to_string(), None),
+        };
+        let bin = find_binary().map(|p| p.display().to_string()).unwrap_or_else(|| "not found".into());
+        self.deck.send_to_pi(context, ACTION, json!({"status": status, "lastError": last_error, "binary": bin}));
+    }
+
+    fn handle_deck(&mut self, ev: Value) {
+        let ctx = key(&ev["context"]);
+        match ev.event() {
+            "willAppear" => {
+                self.instances.insert(
+                    ctx.clone(),
+                    Instance {
+                        context: ev.context(),
+                        controller: ev.controller().to_string(),
+                        settings: ev.settings(),
+                        index: 0,
+                        last_input: Instant::now(),
+                        press_at: None,
+                        held: false,
+                        last_render: String::new(),
+                    },
+                );
+                if self.agenda.is_none() {
+                    self.request(false);
+                }
+                self.render(&ctx);
+            }
+            "willDisappear" => {
+                self.instances.remove(&ctx);
+            }
+            "didReceiveSettings" => {
+                if let Some(inst) = self.instances.get_mut(&ctx) {
+                    inst.settings = ev.settings();
+                }
+                self.render(&ctx);
+            }
+            "keyDown" | "dialDown" => {
+                if let Some(inst) = self.instances.get_mut(&ctx) {
+                    inst.press_at = Some(Instant::now());
+                    inst.held = false;
+                }
+            }
+            "keyUp" | "dialUp" => {
+                let Some(inst) = self.instances.get_mut(&ctx) else { return };
+                let press = inst.press_at.take();
+                if std::mem::take(&mut inst.held) {
+                    return;
+                }
+                if press.is_none() && ev.event() == "dialUp" {
+                    return; // turned while pressed, so only the turn counts, or pressed before this page was shown
+                }
+                let held = press.is_some_and(|t| t.elapsed() >= LONG_PRESS);
+                let context = inst.context.clone();
+                let at_first = inst.index == 0;
+                if held {
+                    self.hold(&ctx);
+                } else if ev.event() == "dialUp" && at_first {
+                    self.refresh_for(context);
+                } else if ev.event() == "keyUp" {
+                    self.step(&ctx, 1, true);
+                } else {
+                    self.instances.get_mut(&ctx).unwrap().index = 0;
+                    self.render(&ctx);
+                }
+            }
+            "dialRotate" => {
+                let ticks = ev["payload"]["ticks"].as_i64().unwrap_or(0);
+                if ticks != 0 && let Some(inst) = self.instances.get_mut(&ctx) {
+                    inst.press_at = None;
+                }
+                self.step(&ctx, ticks, false);
+            }
+            "touchTap" => {
+                if ev["payload"]["hold"].as_bool().unwrap_or(false) {
+                    self.hold(&ctx);
+                } else if let Some(inst) = self.instances.get_mut(&ctx) {
+                    inst.index = 0;
+                    self.render(&ctx);
+                }
+            }
+            "propertyInspectorDidAppear" => self.pi_status(&ev.context()),
+            "sendToPlugin" => {
+                let p = &ev["payload"];
+                if p["request"].as_str() == Some("status") {
+                    self.pi_status(&ev.context());
+                } else if p["refresh"].as_bool() == Some(true) {
+                    self.request(true);
+                }
+            }
+            "systemDidWakeUp" => {
+                self.woke_at = Some(Instant::now());
+                self.last_fetch = None; // `tick` downloads after WAKE_WAIT
+                // "Tomorrow" may be today by now, and that needs no network.
+                self.fetching = true;
+                let _ = self.jobs.send(Job::Saved);
+            }
+            _ => {}
+        }
+    }
+
+    /// True while any key is pulsing, so the main loop redraws every second instead of every 10 s.
+    fn pulsing(&self) -> bool {
+        self.instances.values().any(|inst| inst.controller != "Encoder"
+            && matches!(screen(self, inst), Screen::Class(c,_,_) if pulses(c,&inst.settings,now_ts()) && day_color(c,&inst.settings).is_some()))
+    }
+
+    fn tick(&mut self) {
+        // Turku Classes only needs to be run when its answer can change: its
+        // timetable, hidden or added classes, settings or program changed, or a new day
+        // started ("Today"/"Tomorrow" and which days are read). Checking
+        // that is five file dates, instead of starting a program each minute.
+        let source = source_signature();
+        let changed = self.last_source.as_ref() != Some(&source);
+        let every = if self.failed() { FETCH_EVERY } else { SAFETY_REFETCH };
+        // Not while a read is running: `request` would skip it, and the change would count as seen.
+        if !self.fetching && !self.woke_within(WAKE_WAIT) && (changed || self.last_fetch.is_none_or(|t| t.elapsed() >= every)) {
+            self.last_source = Some(source);
+            self.request(false);
+        }
+        for inst in self.instances.values_mut() {
+            let idle=seconds(&inst.settings,"returnAfter",IDLE_RETURN.as_secs());
+            if inst.index != 0 && idle>0 && inst.last_input.elapsed().as_secs()>=idle {
+                inst.index = 0;
+            }
+        }
+        self.render_all();
+    }
+}
+
+fn worker(jobs: mpsc::Receiver<Job>, tx: Sender<Msg>) {
+    for job in jobs {
+        let msg = match job {
+            Job::Saved => Msg::Agenda(read_agenda(&["--offline"]), false),
+            Job::Fetch { refresh } => Msg::Agenda(fetch(refresh), refresh),
+        };
+        if tx.send(msg).is_err() {
+            return;
+        }
+    }
+}
+
+fn main() {
+    let args = deck_sdk::Args::parse();
+    let (deck, deck_rx) = match deck_sdk::connect(&args) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("failed to connect to OpenDeck: {e}");
+            std::process::exit(1);
+        }
+    };
+    let (tx, rx) = mpsc::channel::<Msg>();
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for ev in deck_rx {
+                if tx.send(Msg::Deck(ev)).is_err() {
+                    break;
+                }
+            }
+            std::process::exit(0);
+        });
+    }
+    let (job_tx, job_rx) = mpsc::channel::<Job>();
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || worker(job_rx, tx));
+    }
+
+    let mut app = App { deck, jobs: job_tx, instances: HashMap::new(), agenda: None, error: None, fetching: false, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+    let mut last_tick = Instant::now();
+    let mut last_pulse = Instant::now();
+    loop {
+        let wait = if app.pulsing() { Duration::from_millis(250) } else { Duration::from_secs(2) };
+        let wait = app.until_hold().map_or(wait, |t| t.min(wait));
+        match rx.recv_timeout(wait) {
+            Ok(Msg::Deck(ev)) => app.handle_deck(ev),
+            Ok(Msg::Agenda(r, refreshed)) => app.receive(r, refreshed),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        app.check_holds();
+        if last_tick.elapsed() >= RENDER_EVERY {
+            last_tick = Instant::now();
+            last_pulse = Instant::now();
+            app.tick();
+        } else if last_pulse.elapsed() >= PULSE_EVERY && app.pulsing() {
+            last_pulse = Instant::now();
+            app.render_all();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn class(start_ts: i64, end_ts: i64) -> Class {
+        Class { title: "Linear Algebra".into(), start: "10:15".into(), end: "11:45".into(), start_ts, end_ts, day_label: "Today".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn names_fit_the_key() {
+        // The space above two rows (time and room), one row and none.
+        let (two, one, none) = (55.0, 77.0, 101.0);
+        let lines = |s: &str| name_lines(s, two).0;
+        assert_eq!(name_lines("Kemia", two), (vec!["Kemia".to_string()], 24.0));
+        assert_eq!(lines("Data Structures"), ["Data", "Structures"]);
+        assert_eq!(lines("Linear Algebra & Geometry"), ["Linear Algebra", "& Geometry"]);
+        // A word longer than a line is broken before a syllable or after its own hyphen,
+        // and into two pieces rather than three also when there is more space.
+        for height in [two, one, none] {
+            let (lines, size) = name_lines("Diplomityöseminaari", height);
+            assert_eq!(lines, ["Diplomityö-", "seminaari"]);
+            assert!(size >= 18.0);
+        }
+        assert_eq!(lines("Tutkimusmenetelmät"), ["Tutkimus-", "menetelmät"]);
+        assert_eq!(lines("Yhteiskuntatieteellinen tutkimusmenetelmä"), ["Yhteiskuntatie-", "teellinen tutki-", "musmenetelmä"]);
+        assert_eq!(break_point("Työ-ilta", |p| p.chars().count() < 6), Some("Työ-".len()));
+        assert_eq!(break_point("MTK", |_| true), None);
+        assert_eq!(lines("DTEK2042/DTEK2043 Ohjelmointi"), ["DTEK2042/", "DTEK2043", "Ohjelmointi"]);
+        // Only what doesn't fit in three lines is cut.
+        assert_eq!(lines("Software Engineering Project Management"), ["Software", "Engineering", "Project Manage…"]);
+
+        // Widths of Noto Sans Bold, from the font itself.
+        let real = [("il", 0.305), ("t", 0.434), ("n", 0.657), ("e", 0.59), ("M", 0.94), ("W", 0.967), ("Ä", 0.69), ("ö", 0.62), ("…", 0.845), ("0", 0.572),
+            ("m", 0.982), ("w", 0.857), ("k", 0.62), ("g", 0.633), ("u", 0.657), ("s", 0.497), ("r", 0.454), ("f", 0.387), ("G", 0.724), ("K", 0.664), ("N", 0.813), ("OQÖ", 0.795), ("U", 0.764), ("H", 0.765), ("D", 0.74), ("S", 0.551), ("&", 0.748), ("%", 0.902)];
+        for (chars, width) in real {
+            chars.chars().for_each(|c| assert!(text_width(&c.to_string()) >= width, "{c} is wider than assumed"));
+        }
+        for name in ["", "-", "MMMMMMMMMMMMMMMMMMMM WWWWWWWWWWWWWWWWWWWW", "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii", "ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ", "漢字漢字漢字漢字漢字漢字漢字漢字", &"kasvatuspsykologia ".repeat(30)] {
+            for height in [two, one, none] {
+                let (lines, size) = name_lines(name, height);
+                assert!(lines.len() <= 3 && (14.0..=24.0).contains(&size), "{name}: {lines:?} at {size}");
+                assert!(size <= largest_font(lines.len(), height), "{name}: {lines:?} at {size} in {height}");
+                assert!(widest(&lines) * size <= ROOM + 0.01, "{name}: {lines:?} at {size}");
+            }
+        }
+        assert_eq!(one_line("Agora XX", ROOM, 17.0, 14.0), ("Agora XX".to_string(), 17.0));
+        assert_eq!(one_line("Educarium, Edu 2 (EDU2)", ROOM, 17.0, 14.0), ("Educarium, Edu…".to_string(), 14.0));
+    }
+
+    #[test]
+    fn names_can_be_shorter() {
+        for (full, no_code, short) in [
+            ("Kandidaattiseminaari, biokemia BIOK0020-3006", "Kandidaattiseminaari, biokemia", "Kandidaattiseminaari"),
+            ("Linear Algebra & Geometry MATH1234-3001", "Linear Algebra & Geometry", "Linear Algebra & Geometry"),
+            ("TKO_2100 Ohjelmointi: harjoitukset", "Ohjelmointi: harjoitukset", "Ohjelmointi"),
+            ("DTEK2042/DTEK2043 - Statistics (online)", "Statistics (online)", "Statistics"),
+            ("Robotiikka TE00AB12-3001", "Robotiikka", "Robotiikka"),
+            ("Projektityö TE00AB13", "Projektityö", "Projektityö"),
+            // Not codes, and names that would disappear.
+            ("COVID-19 and society", "COVID-19 and society", "COVID-19 and society"),
+            ("English B2", "English B2", "English B2"),
+            ("MATH1234-3001", "MATH1234-3001", "MATH1234-3001"),
+            (", ", ", ", ", "),
+            ("", "", ""),
+        ] {
+            assert_eq!([trim_name(full, "full"), trim_name(full, "nocode"), trim_name(full, "short")], [full, no_code, short]);
+        }
+        // Different courses keep different names; the same course twice is fine.
+        let all: Vec<Class> = ["Statistics, lecture STAT1-3001", "Statistics, exercises STAT1001-3002", "Physics PHYS1001-1", "Physics PHYS1001-2", "Chemistry, lab", "Chemistry, lab"]
+            .map(|t| Class { title: t.into(), ..Default::default() })
+            .into();
+        let names: Vec<_> = all.iter().map(|c| shown_name(c, &all, &json!({}))).collect();
+        assert_eq!(names, ["Statistics, lecture STAT1-3001", "Statistics, exercises", "Physics PHYS1001-1", "Physics PHYS1001-2", "Chemistry", "Chemistry"]);
+        assert_eq!(shown_name(&all[4], &all, &json!({"name": "full"})), "Chemistry, lab");
+    }
+
+    #[test]
+    fn the_start_is_shown_once() {
+        let c = Class { date: "2027-01-15".into(), day_label: "Friday".into(), ..class(1_000_000, 1_006_300) };
+        for (time, far) in [("line", false), ("line", true), ("below", true), ("top", false)] {
+            for room in ["short", "hidden"] {
+                for before in [5 * 86400, 1800, -600] {
+                    let settings = json!({"time": time, "room": room});
+                    let c = Class { far, room: "Agora XX".into(), start_ts: now_ts() + before, end_ts: now_ts() + before + 6300, ..c.clone() };
+                    let (deck, _sent) = Deck::unconnected();
+                    let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes: vec![c], last_error: None }), error: None, fetching: false, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+                    app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": settings}}));
+                    assert_eq!(render_key(&app, &app.instances["k"]).matches("10:15").count(), 1, "{settings}, {before}");
+                    assert_eq!(render_strip(&app, &app.instances["k"]).to_string().matches("10:15").count(), 1, "strip, {settings}, {before}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_top_line_is_short() {
+        let top = |label: &str, far: bool, end: &str, fi: bool, times: Times| {
+            let c = Class { date: "2027-01-15".into(), day_label: label.into(), far, end: end.into(), ..class(1_000_000, 1_006_300) };
+            header(&c, 0, fi, times).0
+        };
+        let (en, fi) = (false, true);
+        assert_eq!(top("Friday", false, "12:00", en, Times::Line), "Fri 10:15–12");
+        assert_eq!(top("Friday", false, "11:45", fi, Times::Line), "Pe 10:15–11:45");
+        assert_eq!(top("Today", false, "11:45", en, Times::Line), "Today 10:15–11:45");
+        // The end is left out when the text would be small, and a week or more ahead.
+        assert_eq!(top("Tomorrow", false, "11:45", en, Times::Line), "Tomorrow 10:15");
+        assert_eq!(top("Friday", true, "12:00", fi, Times::Line), "Pe 15.1. 10:15");
+        assert_eq!(top("Friday", false, "12:00", en, Times::Start), "Fri 10:15");
+        assert_eq!(top("Friday", false, "12:00", en, Times::Below), "Fri");
+        assert_eq!(top("Friday", true, "12:00", en, Times::Below), "Fri 15.1.");
+    }
+
+    #[test]
+    fn only_own_classes_count() {
+        let class = |title: &str| json!({"title": title, "location": "Edu2, Luentosali Edu2", "room": "Edu2", "start_ts": 5, "end_ts": 9});
+        let calendar = |mine: bool, error: Value| json!({"mine": mine, "last_error": error});
+        let v = json!({
+            "has_url": true,
+            "days": [{"items": [class("Partner's"), class("Own")]}],
+            "mine_days": [{"items": [class("Own")]}],
+            "calendars": [calendar(true, Value::Null), calendar(false, json!("offline"))],
+        });
+        let a = parse_agenda(&v);
+        assert_eq!(a.classes.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Own"]);
+        assert_eq!(a.last_error, None);
+        let v = json!({"calendars": [calendar(true, json!("offline"))]});
+        assert_eq!(parse_agenda(&v).last_error.as_deref(), Some("offline"));
+        for (setting, room) in [(json!({}), "Edu2"), (json!({"room": "full"}), "Edu2, Luentosali Edu2"), (json!({"room": "hidden"}), "")] {
+            assert_eq!(shown_room(&a.classes[0], &setting), room);
+        }
+    }
+
+    #[test]
+    fn holding_goes_back_and_refreshes() {
+        for (setting, index, refreshes) in [(json!({}), 0, 1), (json!({"hold": "both"}), 0, 1), (json!({"hold": "next"}), 0, 0), (json!({"hold": "refresh"}), 2, 1)] {
+            for (controller, down, up) in [("Keypad", "keyDown", "keyUp"), ("Encoder", "dialDown", "dialUp"), ("Encoder", "", "touchTap")] {
+                let (deck, _sent) = Deck::unconnected();
+                let (jobs, asked) = mpsc::channel();
+                let classes = (1..5).map(|i| class(now_ts() + i * 86400, now_ts() + i * 86400 + 3600)).collect();
+                let mut app = App { deck, jobs, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: None }), error: None, fetching: false, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+                let send = |app: &mut App, event: &str| app.handle_deck(json!({"event": event, "context": "k", "payload": {"controller": controller, "settings": setting, "hold": true}}));
+                send(&mut app, "willAppear");
+                app.instances.get_mut("k").unwrap().index = 2;
+                if !down.is_empty() {
+                    send(&mut app, down);
+                    app.instances.get_mut("k").unwrap().press_at = Instant::now().checked_sub(LONG_PRESS);
+                }
+                send(&mut app, up);
+                assert_eq!((app.instances["k"].index, asked.try_iter().count()), (index, refreshes), "{setting}, {up}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hold_counts_before_letting_go() {
+        for (down, up) in [("keyDown", "keyUp"), ("dialDown", "dialUp")] {
+            let (deck, _sent) = Deck::unconnected();
+            let (jobs, asked) = mpsc::channel();
+            let classes = (1..5).map(|i| class(now_ts() + i * 86400, now_ts() + i * 86400 + 3600)).collect();
+            let mut app = App { deck, jobs, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: None }), error: None, fetching: false, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+            let send = |app: &mut App, event: &str| app.handle_deck(json!({"event": event, "context": "k", "payload": {"settings": {}}}));
+            send(&mut app, "willAppear");
+            app.instances.get_mut("k").unwrap().index = 2;
+            assert_eq!(app.until_hold(), None);
+            send(&mut app, down);
+            app.check_holds();
+            assert_eq!((app.instances["k"].index, asked.try_iter().count()), (2, 0), "too early");
+            assert!(app.until_hold().unwrap() <= LONG_PRESS);
+            app.instances.get_mut("k").unwrap().press_at = Instant::now().checked_sub(LONG_PRESS);
+            app.check_holds();
+            assert_eq!((app.instances["k"].index, asked.try_iter().count()), (0, 1), "while pressed");
+            app.check_holds();
+            send(&mut app, up);
+            assert_eq!((app.instances["k"].index, asked.try_iter().count()), (0, 0), "letting go does nothing more");
+            // The next short press works as usual.
+            send(&mut app, down);
+            send(&mut app, up);
+            assert_eq!(app.instances["k"].index, usize::from(up == "keyUp"));
+        }
+    }
+
+    #[test]
+    fn a_refresh_is_answered_when_it_is_done() {
+        for (last_error, answer) in [(None, "showOk"), (Some("offline".to_string()), "showAlert")] {
+            let (deck, sent) = Deck::unconnected();
+            let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: None, error: None, fetching: false, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+            app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": {}}}));
+            let answers = || sent.try_iter().map(|m| format!("{m:?}")).filter(|m| m.contains("showOk") || m.contains("showAlert")).collect::<Vec<_>>();
+            app.hold("k");
+            assert!(answers().is_empty());
+            let read = Agenda { has_source: true, classes: vec![], last_error };
+            app.receive(Ok(read.clone()), false);
+            assert!(answers().is_empty(), "an ordinary read is no answer");
+            app.receive(Ok(read.clone()), true);
+            let got = answers();
+            assert!(got.len() == 1 && got[0].contains(answer), "{got:?}");
+            app.receive(Ok(read), true);
+            assert!(answers().is_empty());
+        }
+    }
+
+    #[test]
+    fn long_names_are_drawn_inside_the_key() {
+        let attr = |tag: &str, k: &str| -> f64 { tag.split_once(&format!(" {k}=\"")).unwrap().1.split('"').next().unwrap().parse().unwrap() };
+        for name in ["Yhteiskuntatieteellinen tutkimusmenetelmä", "Software Engineering Project Management", "Tutkimusmenetelmät", "Kemia"] {
+            for (index, stale, settings) in [0, 1, 11].into_iter().flat_map(|i| [false, true].map(|f| (i, f))).flat_map(|(i, f)| {
+                [json!({}), json!({"name": "full"}), json!({"time": "below"}), json!({"time": "below", "room": "full"}), json!({"time": "top"}), json!({"room": "hidden"}), json!({"time": "below", "room": "hidden"})].map(|m| (i, f, m))
+            }) {
+                let (deck, _sent) = Deck::unconnected();
+                let named = |start| Class { title: name.into(), room: "Educarium, Edu 2 (EDU2)".into(), ..class(start, start + 3600) };
+                let mut app = App {
+                    deck,
+                    jobs: mpsc::channel().0,
+                    instances: HashMap::new(),
+                    agenda: Some(Agenda { has_source: true, classes: (0..12).map(|i| named(now_ts() + 86400 + i * 3600)).collect(), last_error: stale.then(|| "offline".into()) }),
+                    error: None,
+                    fetching: false,
+                    last_fetch: None,
+                    last_source: None,
+                    woke_at: None,
+                    waiting: Vec::new(),
+                };
+                app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": settings}}));
+                app.instances.get_mut("k").unwrap().index = index;
+                let svg = render_key(&app, &app.instances["k"]);
+                // Everything below the top line: left, right, top and bottom of each text.
+                let mut boxes: Vec<_> = svg
+                    .split("<text")
+                    .skip(2)
+                    .map(|t| {
+                        let (tag, rest) = t.split_once('>').unwrap();
+                        let (x, y, size) = (attr(tag, "x"), attr(tag, "y"), attr(tag, "font-size"));
+                        let text = rest.split('<').next().unwrap();
+                        let width = size * text_width(text);
+                        let left = if tag.contains("\"end\"") { x - width } else { x - width / 2.0 };
+                        (left, left + width, y - size * 0.72, y, text)
+                    })
+                    .collect();
+                assert!(boxes.len() > index.min(1), "{settings}");
+                if stale {
+                    boxes.push((7.0, 25.0, 112.0, 130.0, "the red mark"));
+                }
+                for (i, a) in boxes.iter().enumerate() {
+                    assert!(a.0 >= 5.9 && a.1 <= 139.1 && a.2 >= 30.0, "{a:?} is outside, {settings}");
+                    for b in &boxes[i + 1..] {
+                        assert!(a.1 <= b.0 || b.1 <= a.0 || a.3 <= b.2 || b.3 <= a.2, "{a:?} is on {b:?}, {settings}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn waking_up_waits_for_the_network() {
+        let ago = |s: u64| Instant::now().checked_sub(Duration::from_secs(s));
+        let (deck, _sent) = Deck::unconnected();
+        let (jobs, asked) = mpsc::channel();
+        let failed = Agenda { has_source: true, classes: vec![], last_error: Some("offline?".into()) };
+        // Read just now, so that only the wake-up gives a reason to read again.
+        let mut app = App {
+            deck,
+            jobs,
+            instances: HashMap::new(),
+            agenda: Some(Agenda { last_error: None, ..failed.clone() }),
+            error: None,
+            fetching: false,
+            last_fetch: Some(Instant::now()),
+            last_source: Some(source_signature()),
+            woke_at: None,
+            waiting: Vec::new(),
+        };
+        let reads = || asked.try_iter().map(|j| matches!(j, Job::Fetch { .. })).collect::<Vec<_>>();
+        app.tick();
+        app.handle_deck(json!({"event": "systemDidWakeUp"}));
+        assert_eq!(reads(), [false], "the saved timetable first");
+        app.fetching = false;
+        app.last_source = None; // a new day is no reason to hurry either
+        app.tick();
+        assert_eq!(reads(), Vec::<bool>::new());
+        app.woke_at = ago(9);
+        app.tick();
+        assert_eq!(reads(), [true]);
+
+        // A failure shows only when it lasts, and is tried again after a minute.
+        app.fetching = false;
+        app.agenda = Some(failed);
+        app.last_source = Some(source_signature());
+        assert!(!app.stale());
+        app.tick();
+        assert_eq!(reads(), Vec::<bool>::new());
+        app.last_fetch = ago(61);
+        app.tick();
+        assert_eq!(reads(), [true]);
+        app.woke_at = ago(121);
+        assert!(app.stale());
+
+        // Asking for a refresh shows a failure at once.
+        app.handle_deck(json!({"event": "systemDidWakeUp"}));
+        assert!(!app.stale());
+        app.request(true);
+        assert!(app.stale());
+
+        // A missing program has nothing to do with the network.
+        app.handle_deck(json!({"event": "systemDidWakeUp"}));
+        app.error = Some("not installed".into());
+        assert!(app.stale());
+    }
+
+    #[test]
+    fn turning_while_pressed_is_not_a_press() {
+        let (deck, _sent) = Deck::unconnected();
+        let (jobs, asked) = mpsc::channel();
+        let classes = (1..5).map(|i| class(now_ts() + i * 86400, now_ts() + i * 86400 + 3600)).collect();
+        let mut app = App {
+            deck,
+            jobs,
+            instances: HashMap::new(),
+            agenda: Some(Agenda { has_source: true, classes, last_error: None }),
+            error: None,
+            fetching: false,
+            last_fetch: None,
+            last_source: None,
+            woke_at: None,
+            waiting: Vec::new(),
+        };
+        let mut send = |event: &str, ticks: i64| {
+            app.handle_deck(json!({"event": event, "context": "d", "payload": {"controller": "Encoder", "settings": {}, "ticks": ticks}}));
+            (app.instances["d"].index, asked.try_iter().count())
+        };
+        assert_eq!(send("willAppear", 0), (0, 0));
+        // Only the turn counts, also when it ends on the first class.
+        for (ticks, index) in [(2, 2), (-1, 1), (-1, 0)] {
+            send("dialDown", 0);
+            assert_eq!(send("dialRotate", ticks), (index, 0));
+            assert_eq!(send("dialUp", 0), (index, 0));
+        }
+        // The next press works, also with a turn of 0 ticks: back to the first class, then a refresh.
+        send("dialRotate", 2);
+        for refreshes in [0, 1] {
+            send("dialDown", 0);
+            send("dialRotate", 0);
+            assert_eq!(send("dialUp", 0), (0, refreshes));
+        }
+        // A key goes on to the next class, whether or not its press was seen.
+        assert_eq!(send("keyUp", 0), (1, 0));
+        send("keyDown", 0);
+        assert_eq!(send("keyUp", 0), (2, 0));
+    }
+
+    #[test]
+    fn stale_badge_is_outside_the_logo() {
+        let logo = idle_icon(44.0, 44.0, 56.0);
+        let svg = stale_badge(format!("<svg><g>{logo}</g></svg>"));
+        assert!(svg.find("#ef4444").unwrap() > svg.find("</svg>").unwrap());
+        assert!(svg.ends_with("!</text></g></svg>"));
+    }
+
+    #[test]
+    fn reminders(){
+        let c=class(1704110400,1704114000);let s=json!({"lead":"30"});
+        assert_eq!(reminder(&c,&s,c.start_ts-86400),Some("tomorrow"));
+        assert_eq!(reminder(&c,&s,c.start_ts-3600),Some("today"));
+        assert_eq!(reminder(&c,&s,c.start_ts-1800),Some("soon"));
+        assert_eq!(reminder(&c,&s,c.start_ts),Some("ongoing"));
+        assert_eq!(reminder(&c,&s,c.end_ts),None);
+        assert_eq!(reminder(&c,&json!({"classColors":false}),c.start_ts),None);
+    }
+    #[test]
+    fn source_signature_is_stable_until_something_changes(){
+        let a = source_signature();
+        assert_eq!(a.len(), 6);
+        assert_eq!(a, source_signature());
+    }
+
+    #[test]
+    fn pulse_breathes_each_second(){
+        let c=class(10_000,13_000); let s=json!({"pulse":true,"lead":"30"});
+        assert!(pulses(&c,&s,10_000-600));
+        assert!(!pulses(&c,&s,10_000-3600));      // too early
+        assert!(!pulses(&c,&s,10_100));           // already started
+        assert!(!pulses(&c,&json!({"lead":"30"}),10_000-600));  // option off
+        let seq:Vec<_>=(0..4).map(pulse_opacity).collect();
+        assert_eq!(seq,["0.18","0.38","0.62","0.38"]);
+        assert_eq!(pulse_opacity(4),pulse_opacity(0));
+        assert_eq!(pulse_opacity(-1),pulse_opacity(3));
+    }
+
+    #[test]
+    fn countdown_wording() {
+        let c = class(10_000, 10_000 + 90 * 60);
+        assert_eq!(status(&c, 10_000 - 25 * 60, false).0, "in 25 min");
+        assert_eq!(status(&c, 10_000 - 25 * 60, true).0, "25 min päästä");
+        assert!(status(&c, 10_000 - 10 * 60, false).1 == Phase::Soon);
+        let (line, phase, p) = status(&c, 10_000 + 45 * 60, false);
+        assert_eq!(line, "Now · 45 min left");
+        assert!(phase == Phase::Ongoing && (p - 50.0).abs() < 0.1);
+        assert_eq!(status(&c, 10_000 - 5 * 3600, false).0, "Today 10:15");
+    }
+
+    #[test]
+    fn formats_rfc3339() {
+        assert_eq!(rfc3339_utc(1797335400), "2026-12-15T11:50:00Z");
+    }
+}

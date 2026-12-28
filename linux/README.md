@@ -1,0 +1,157 @@
+# Turku Classes 3.0 for Linux (KDE Plasma 6)
+
+Your upcoming classes from your calendar links, in the system tray, on the
+desktop, and in the terminal. This is a rewrite of the [Windows app (v1.20)](../docs/windows-1.20.md) in two parts:
+
+- **`todayclasses`**: a small Rust program (in [core/](../core/README.md), shared with the phone app). It downloads the calendars,
+  expands repeating classes, keeps an offline copy and sends reminders. It runs
+  for about a millisecond when asked and then exits; nothing stays in the background.
+- **The Turku Classes Plasma widget** (`plasmoid/`), written in QML. It works in the
+  system tray, on a panel or on the desktop. It uses your Plasma theme, accent
+  color and light/dark mode.
+
+## Install
+
+```bash
+sudo pacman -S rust      # once
+./install.sh             # builds and installs for your user; no root needed
+```
+
+Then:
+
+- **Tray:** the widget appears in the system tray after your next login. Or run
+  `systemctl --user restart plasma-plasmashell` to reload the panel now. If it
+  goes into the hidden-icons arrow, open System Tray Settings, go to Entries and set
+  Turku Classes to *Always shown*.
+- **Desktop:** right-click the desktop, choose *Add or Manage Widgets* and pick Turku Classes.
+  You can use it in the tray and on the desktop at the same time.
+- **Set up:** right-click the widget, choose *Configure*, open *Timetable*, paste the
+  calendar link and click *Save link*. It is tried first, and saved only if it works. Or from a terminal:
+  `todayclasses set-url 'https://…'`
+
+`./uninstall.sh` removes everything. `./uninstall.sh --purge` also deletes your
+link, cache and hidden-course list.
+
+## Using it
+
+- **Left-click** the tray icon to open the timetable. **Middle-click** refreshes it.
+- **Hover** over the icon to see the current or next class, its room, and the class after it.
+- **Badge** on the icon: a countdown (`25m`) once the next class is within an
+  hour, and `NOW` during a class. Set under *Appearance*, only in the tray widget's settings.
+- **Reminders:** a desktop notification 10 minutes before each class (adjustable). One that could not be shown is tried again a minute later.
+  With the widget in both the tray and on the desktop, you still get only one.
+- **Timetable changes:** a notification when a class is moved, added, cancelled, removed or gets another
+  room. Hidden courses stay quiet. `todayclasses changes` lists the last week. Both are set under *Notifications*, in each widget's own settings.
+- **Classes in progress** get a highlight and a progress bar. Cancelled
+  classes are struck through. Hover over a class to see the full room name and its description, such as the teacher.
+- **Rooms** are shown in short: *Edu2* for *Edu2, Luentosali Edu2*, and *EDU_K1022 +1* for two rooms.
+- **Courses** (in Settings): untick a course to hide it from the agenda, tooltip and reminders. Only in that calendar: the
+  same course in a partner's calendar stays.
+
+### Several calendars
+
+Settings > Timetable > **Add another calendar…**, up to five. Each has a name, a colour and a box for *My classes*:
+
+- **Colour:** a bar beside its classes. A class that is in two calendars is shown once, with both colours.
+- **My classes:** reminders, change notices, the countdown and the tooltip use only these calendars. The others are just
+  shown, in lighter text.
+- **Courses I added** has the same two choices, for example for courses you could take but haven't decided on.
+
+If one calendar can't be updated, the others still are, and the message says which one failed.
+
+### Adding courses besides the calendars
+
+Settings > Courses > **Add course…** offers two ways:
+
+- **Course Link:** paste a course page from the
+  [University of Turku](https://opas.peppi.utu.fi) or [Åbo Akademi](https://studiehandboken.abo.fi) study guide
+  and click *Find*. Pick your offering or group (code, dates, sessions and teachers are shown),
+  optionally give it a shorter name, then click *Add*. Unlike 1.20, linked courses are re-checked
+  against the study guide twice a day, so moved sessions update by themselves. If a page has
+  no class times but links to the same course at the other university, that link is followed.
+  Search and list pages do not work; open the course itself.
+- **Paste Timetable:** a course name and one session per line, e.g.
+  `tis 01.09.2026 08:15-09:45 AUR-C104, Aurum Rhodium`. Dates are day.month.year;
+  a weekday in front, `klo`, `8.15` and en dashes are all fine. If a line can't be read, the
+  error names it. Pasting again under the same name replaces the earlier timetable and keeps
+  whether it is hidden.
+
+Added courses delete themselves after their final session. Remove one sooner
+with the red ✕ in the Courses list. If the last study guide check of a linked course
+failed, the list says why under its name; the saved times stay.
+
+### The same courses on another device
+
+The calendar link gives every device the same timetable, but hidden and added courses are kept on each one.
+Settings > Courses > **Other devices** copies them as a code to paste on the other computer or phone (there:
+Settings > Other devices). Added courses are added or updated, the hidden list becomes the same (for *My classes*), and courses that only
+the receiving device has stay. The code never contains the calendar link. In a terminal:
+`todayclasses export | ssh other-pc todayclasses import`
+
+### Terminal
+
+```text
+todayclasses              today and the next teaching day
+todayclasses --days 5     up to five teaching days
+todayclasses next         one line, e.g. "in 25 min 10:15 Linear Algebra · AUR-C104"
+todayclasses courses      all courses; hide/show <TITLE> to toggle
+todayclasses status       the calendars with their ids, last update and last error
+todayclasses add-calendar 'https://…' --name Partner --colour violet --mine no
+todayclasses set-calendar 2 --name "Turku AMK"      (also --link; the id added means your added courses)
+todayclasses remove-calendar 2
+todayclasses refresh      download now
+
+todayclasses offerings 'https://opas.peppi.utu.fi/en/course/KIEN2318/100113'
+todayclasses add-link  'https://opas.peppi.utu.fi/en/course/KIEN2318/100113' --offering KIEN2318-3028
+todayclasses paste "Lab work" < timetable.txt      (or type the lines, then Ctrl+D)
+todayclasses added        added courses, with their ids
+todayclasses remove <ID or NAME>
+todayclasses changes      what changed during the last week
+todayclasses export       code with hidden and added courses; import reads it
+```
+
+For example, add `todayclasses` to `~/.config/fish/config.fish` inside `if status is-interactive`
+to see your day whenever a terminal opens.
+
+## Behaviour carried over from 1.20
+
+- Finished classes and empty days are hidden. Headings show *Today · 15.12.2026*,
+  *Tomorrow · …*, then the weekday. Days a week or more ahead also say how far they are
+  (*Friday · 15.01.2027 · in 19 days*) in another color, and when nothing comes before them
+  the widget says *No classes until Friday 15.01.*
+- Days shown can be **Automatic** or 1–5. Automatic shows the first two teaching
+  days, then adds more as long as they fit completely. Later sessions are found
+  even after long breaks (up to 200 days ahead).
+- The popup shrinks for short lists and scrolls when taller than its limit.
+  *As high as the classes need* lets it grow up to the screen height.
+- The calendars refresh every 15 minutes. A failed refresh is retried after
+  one minute, and the timetable refreshes shortly after the laptop wakes.
+  A failed download never discards the timetable you already have. A calendar that
+  was cut off counts as failed. One that suddenly has no classes is believed after
+  a day, or at once when you refresh by hand.
+- Error messages say what went wrong (HTTP status, offline, certificate, timeout,
+  or a web page instead of a calendar) and never include your link.
+- Titles and rooms decode HTML entities (`&amp;` → `&`).
+- The appearance settings match the old ones: text size, space between classes,
+  extra space between days, pop-up height, and highlight colors
+  (System, Clementine, Ocean, Sage, Rose, Violet).
+
+### Moving from Windows
+
+The Windows version's settings and added courses were encrypted to your
+Windows account and cannot be read here. Enter the calendar link again,
+and add your courses again.
+
+## Files
+
+| Path | What |
+| --- | --- |
+| `~/.config/todayclasses/config.toml` | calendar links with their names and colours, readable only by you (mode 600); optional `timezone = "Europe/Helsinki"` |
+| `~/.local/share/todayclasses/hidden.json` | hidden course titles of each calendar |
+| `~/.local/share/todayclasses/added.json` | linked and pasted courses (mode 600) |
+| `~/.cache/todayclasses/` | downloaded timetables, refresh status, changes of the last week, reminders already sent |
+
+## Development
+
+`plasmawindowed fi.todayclasses` shows the widget in a window. The program, its tests and how to try it with made-up data
+are in [core/](../core/README.md).

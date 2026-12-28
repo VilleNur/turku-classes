@@ -1,0 +1,91 @@
+# Rebuilding Turku Classes
+
+What a new version must do and why, so it can be written again from scratch. `core/README.md`, `linux/README.md`, `android/README.md` and `streamdeck/README.md` describe the current ones.
+
+## Goal
+
+See the next classes at a glance: in the tray, on the desktop, on the phone's home screen and on a Stream Deck key. The timetable comes from the calendar links of the user's schools. Until 2026-12-28 this was called TodayClasses.
+
+It began as a Windows app (Python). Its source is lost. The Linux version was written again from its README, which is now `docs/windows-1.20.md`. That worked because the README described every feature, so keep these files that good.
+
+## Must have
+
+- Finished classes and empty days are hidden; *Today*, *Tomorrow*, then weekdays. The next class is found even after a long break.
+- A class a week or more ahead shows its date, how many days away it is, and another color. A bare *Friday* looked like this week's when it was in three weeks.
+- A tray icon with a countdown, *NOW* during class, and a reminder 10 minutes before (once, even with several widgets). The phone reminds too, also when asleep.
+- A notice when a class is moved, added, cancelled, removed or gets another room. Not for hidden courses, and not for classes that only come into view because the 200 days move on.
+- On a Stream Deck: the next class with a pulse before it starts, and the orange logo when there is nothing to show.
+- Up to five calendars, each with a name, a colour and "My classes". Others' classes are only shown. A link is saved only after it has worked.
+- Courses can be hidden. Added courses come from a UTU or Åbo Akademi study guide link, or a pasted timetable, and disappear after the last session.
+- A failed download never removes the timetable that is already there. A calendar without its last line (`END:VCALENDAR`) counts as failed; an empty one is believed after a day or a manual refresh. Errors never show the link: it is private.
+- Repeating, skipped and moved classes, Windows time zone names and the change to summer time are all handled.
+
+## Decisions
+
+| Decision | Why |
+|---|---|
+| One Rust program does the timetable; widgets only show its answer | One fix helps every computer, the phone and the Stream Deck. Nothing stays running |
+| The calendar links are set in Turku Classes only | Other tools read from it |
+| The name is Turku Classes, without a school's name or logo (3.0, 2026-12-28) | It is for students of three schools and must not look official. Only the visible name changed: the command `todayclasses`, the folders and the ids `fi.todayclasses` and `dev.deckplugins.nextclass` stay, or every device would lose its settings |
+| Several calendars, coloured by calendar and not by course (3.0) | For studying at two schools, or following a partner's timetable. Colours for single courses would be too much to set up |
+| One box, "My classes", and not a separate "Notify" (3.0) | It decides reminders, countdown, tooltip and the key together. Of the four combinations of two boxes only two are common. "Notify" can be added later without changing anyone's settings |
+| Hidden courses belong to a calendar (3.0) | Hiding your own Chemistry must not hide a partner's |
+| Settings from version 2 are read as they are and saved in the new form | The one link becomes the first calendar. Going back to version 2 needs the link again |
+| Turku AMK course pages can't be added | Its study guide has a browser check. Don't try to get around it; a calendar link or pasting works |
+| One version number in `core/Cargo.toml` for the program, the widget and the phone app (3.0) | A release is one thing to number. The key has its own |
+| Course links use the study guides' public JSON interface | Exact start, end and room, instead of reading web page text |
+| Linked courses are checked again twice a day | Moved sessions update by themselves; the Windows version couldn't |
+| The program is in `core/`, beside the things that show its answers (since 2026-12-28) | It was in `linux/`, which looked as if the phone and the key had their own. A Windows version would use it too |
+| The phone app runs the same Rust program | No second timetable code to keep right |
+| Changes are found by comparing downloads, without the calendar's own ids | A class that disappears and one of the same course within 7 days counts as moved. Simple, and works for course pages too |
+| Settings pages: Timetable (link, time zone), Courses, Appearance, Notifications (2.2, 2026-12-27) | Each option is where its effect is. Icon and pop-up options are hidden on the desktop widget, which has neither. Same wording style as the battery widget: sentence case, British spelling, "class" not "session" |
+| An unknown time zone is reported while typing | It would otherwise replace the whole timetable with an error |
+| The Stream Deck key lives here, not with the other Stream Deck plugins (since 2026-12-28) | It is useless without Turku Classes, and reads its JSON and watches its files, so both can change in one commit. Not a repository of its own or a submodule: more to clone and update for one key |
+| The key uses the SDK in `opendeck-plugins`, cloned next to this repository | No second copy to keep right. Only a computer that builds the key needs it: `linux/install.sh` and `todayclasses-sync` leave the key alone |
+| The key shows a short course name, and nothing twice (1.1, 2026-12-28) | Asked for. A full name with its code made the text small, and the start was on two lines. Two courses that would look the same keep more of their names |
+| The day and time are on the key's top line, the date only from 7 days ahead and then without the end (1.2, 2026-12-28) | Asked for: the key is a reminder, and the widget has the details. Weekday, date and both times together would be about 12 px |
+| The key has no settings for the countdown, the main text, the font or a frame colour (removed in 1.3, 2026-12-28) | A countdown to next week said "169h 15m", start and end alone hid the day, the font choices looked the same or too wide, and the reminder colours covered the frame |
+| A room is cut at its first comma, or at " - " after a code (`core/src/rooms.rs`) | Turku AMK writes "EDU_K1022 - Uuden energian laboratorio - EduCity". The University of Turku writes the short form first ("Edu2, Luentosali Edu2"). Checked with 144 room texts from its study guide; a long first part without the number stays whole |
+| Holding the key goes back to the next class and refreshes | Asked for. Either can be chosen alone |
+| The key has no field for the calendar link | Two places to set it would only confuse |
+| Hidden and added courses travel as a code to copy, not by automatic sync | No account or server, and it is rarely needed |
+
+## What did not work
+
+- **Getting the old source back from the Windows program:** its compiled Python was too new for the tools. Its texts still showed which addresses it used.
+- **Moving the old settings:** Windows had encrypted them. Enter the link and courses again.
+- **UTU courses taught by Åbo Akademi:** UTU's page has no times. Follow its link to the other guide.
+- **Two icons in the bottom bar:** the tray adds the widget by itself, so don't add it to the panel too.
+- **Refreshing the key the moment the computer wakes up:** the network takes about 4 seconds, and after a failed download Turku Classes waits a minute, so the key showed a red "!" for 1 to 2 minutes. Wait 8 seconds, and show a failure only when it lasts: the widget can also try too early.
+- **Cutting course names on the key by the number of letters:** wide letters still went over both edges. Measure the width. Shrinking a name until everything fits doesn't work either: one long Finnish word made it 12 px, too small for the deck. Keep at least 14 px and break the word, in two pieces rather than three.
+- **Adding to the key's picture at its first `</svg>`:** the logo has one of its own, so the red "!" ended up inside it and couldn't be seen. Use the last one.
+- **Taking every release of the dial as a press:** a turn while it was pressed also jumped back to the first class. OpenDeck says `pressed: false` with every turn, so the plugin itself must remember that the dial was turned.
+
+- **Trusting that a built app says nothing about its builder:** the phone app held 223 paths with the builder's user name. `android/build.sh` now replaces them, and stops if the home folder is still found.
+
+## Not done
+
+Tapping a room to see it on a map. Left out on purpose: month calendar, homework and exam lists; the app answers "what is next?".
+
+## How to check a rebuild
+
+1. `cargo test` in `core/`; `tests/fixtures/sample.ics` has the difficult cases.
+2. Use `TODAYCLASSES_HOME` for a test folder, so the real courses aren't touched.
+3. Compare a real week with the university's own calendar.
+4. Import a UTU course and one that Åbo Akademi teaches.
+5. Disconnect the network: the old timetable must stay, with a clear message.
+6. A made-up calendar file: refresh, move, cancel and add classes in it, refresh again and look at `todayclasses changes`. The same change in a calendar without "My classes" must stay quiet.
+7. Phone, with the test app (`android/build.sh test`): a reminder with the screen off. The widget changes when a class starts or ends, and at midnight.
+8. Stream Deck: `cargo test` in `streamdeck/`, then `streamdeck/install.sh`. The key shows the same class as the widget. Turning and pressing the dial must be tried by hand. After changing the JSON or the file names in `core/`, check the key too.
+
+The calendar link, the courses and the key that signs the phone app are not in this repository: back them up separately. With another key, the phone app must be removed first, which deletes its settings.
+
+## Updating another computer
+
+`todayclasses-sync push` on the computer with the change (commit it first), then `todayclasses-sync pull` on the other,
+which must be a Git clone: it fetches, rebuilds and reinstalls. Both show the commits and ask first, never force, and
+stop when both computers have changes the other lacks.
+
+Until 2026-12-28 it copied the source through a cloud drive. That could overwrite newer changes, left out the phone app and
+the script itself, and kept no history. It rebuilds instead of sending the finished program, so there is nothing to
+release and both computers always run what is in the source.

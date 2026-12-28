@@ -1,0 +1,53 @@
+{
+	"Name": "Next Class",
+	"Description": "Your current or next class with a live countdown, room and progress, from the Turku Classes timetable.",
+	"Author": "deckplugins",
+	"Version": "1.4.0",
+	"CodePaths": {
+		"x86_64-unknown-linux-gnu": "x86_64-unknown-linux-gnu/bin/opendeck-nextclass"
+	},
+	"CodePathLin": "x86_64-unknown-linux-gnu/bin/opendeck-nextclass",
+	"Icon": "icons/todayclasses",
+	"CategoryIcon": "icons/todayclasses",
+	"Category": "Next Class",
+	"SDKVersion": 2,
+	"OS": [
+		{
+			"Platform": "linux"
+		}
+	],
+	"Software": {
+		"MinimumVersion": "6.0"
+	},
+	"Actions": [
+		{
+			"Name": "Next Class",
+			"UUID": "dev.deckplugins.nextclass.next",
+			"Icon": "icons/todayclasses",
+			"Tooltip": "Current or next class from Turku Classes. Key: press for the following classes, hold for the next one again and a refresh. Dial: turn through classes.",
+			"Controllers": [
+				"Keypad",
+				"Encoder"
+			],
+			"SupportedInMultiActions": false,
+			"States": [
+				{
+					"Image": "icons/todayclasses",
+					"TitleAlignment": "bottom",
+					"FontSize": 12
+				}
+			],
+			"Encoder": {
+				"layout": "layouts/nextclass.json",
+				"Icon": "icons/plugin",
+				"TriggerDescription": {
+					"Rotate": "Step through upcoming classes",
+					"Push": "Back to next class / refresh",
+					"Touch": "Back to next class",
+					"LongTouch": "Back to next class and refresh"
+				}
+			},
+			"PropertyInspectorPath": "pi/nextclass.html"
+		}
+	]
+}

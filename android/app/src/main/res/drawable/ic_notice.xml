@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The orange as an outline: Android shows only the shape of a notification icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="64" android:viewportHeight="64">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:pathData="M9,38a23,21 0 1,0 46,0a23,21 0 1,0 -46,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M31,16C38,3 52,3 57,8C52,17 40,20 31,16Z" />
+</vector>

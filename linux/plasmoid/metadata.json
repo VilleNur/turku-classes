@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Turku Classes contributors"
+            }
+        ],
+        "Category": "Date and Time",
+        "Description": "Your upcoming classes from your calendar links",
+        "EnabledByDefault": true,
+        "Icon": "todayclasses",
+        "Id": "fi.todayclasses",
+        "License": "MIT",
+        "Name": "Turku Classes",
+        "Version": "3.0.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "ApplicationStatus"
+}
