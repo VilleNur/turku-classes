@@ -51,7 +51,7 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | Holding the key goes back to the next class and refreshes | Asked for. Either can be chosen alone |
 | The key has no field for the calendar link | Two places to set it would only confuse |
 | Hidden and added courses travel as a code to copy, not by automatic sync | No account or server, and it is rarely needed |
-| A new signing key for the phone app, and removing the app once (3.1, 2026-12-28) | Chosen as the simplest. Android 9 and newer could also take a new key that the old one has approved, but then both keys must be kept for good, and the app had hardly any users yet. From 3.1 on the key must never change |
+| A new signing key for the phone app (3.1, 2026-12-28) | A key made only for this app, kept outside the repository. From 3.1 on it must stay the same, or updates stop working |
 | `file://` links stay, but only ordinary files of up to 32 MB (3.1) | The tests use them, and so can someone with a downloaded calendar |
 | The widget gives a link to the program in a private file that is deleted at once (3.1) | Plasma can only start a command line, and those can be read by every program |
 | `http://` links are changed to `https://` (3.1) | The link is like a password and would travel in the open |

@@ -48,7 +48,7 @@ cert=$("$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" ve
 if [[ $cert == "$release_cert" ]]; then echo "Signed with the release key."; else echo "Signed with this computer's own key."; fi
 if [[ ${1:-} == install ]]; then
     "$ANDROID_HOME/platform-tools/adb" install -r $apk || stop "Not installed; the app on the phone is as it was. If it says INSTALL_FAILED_UPDATE_INCOMPATIBLE,
-that app was signed with another key: see \"Moving from 3.0 to 3.1\" in README.md before removing anything."
+that app was signed with another key. Removing it deletes its calendar links and settings."
 fi
 if [[ ${1:-} == release && $cert != "$release_cert" ]]; then stop "This is not signed with the release key, so nobody could update to it. See \"The release key\" in README.md."; fi
 if [[ ${1:-} == release ]]; then

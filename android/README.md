@@ -18,19 +18,6 @@ No GitHub account is needed.
 New versions show up under **Apps** in Obtainium. Your links and courses stay when the app is updated. You can also download the
 `.apk` file from the [releases page](https://github.com/VilleNur/turku-classes/releases) and open it.
 
-### Moving from 3.0 to 3.1
-
-Version 3.1 is signed with a new key, so Android refuses it as an update to 3.0. The old app must be removed once, and
-**that deletes its calendar links and settings**. Later versions update as usual.
-
-1. In Turku Classes 3.0, open the settings and press **Copy code** under *Other devices*. The code has your hidden and added courses.
-   Paste it somewhere safe, such as a note, because the clipboard may be emptied.
-2. Get your calendar links again from your school's timetable service, or from where you saved them. The app never shows a link
-   in full, and the code doesn't have it.
-3. Uninstall Turku Classes in Android.
-4. Install it again in Obtainium.
-5. Add your calendar links, choose their colours and reminders, and then press **Paste code** under *Other devices*.
-
 ## Build
 
 ```bash
@@ -67,14 +54,7 @@ Version 3.1 is signed with a new key, so Android refuses it as an update to 3.0.
 
 ## The release key
 
-Android accepts an update only if it is signed with the same key as the installed app, so all releases must use one key, and losing it
-means that everyone has to remove the app once more. Building for your own phone works without it; `build.sh release` doesn't.
-
-- **It stays outside this repository.** The build reads `~/.config/turku-classes-signing/keystore.properties`, or the file
-  named in `TURKU_CLASSES_SIGNING`. It has the lines `storeFile` (full path), `storePassword`, `keyAlias` and `keyPassword`. Only you should be able to
-  open it (mode 0600).
-- **Never print or commit it.** Git ignores the usual file names, but that is only a safety net.
-- **Back up the whole folder** in an encrypted place that is not this computer, and try once that the copy opens:
-  `keytool -list -keystore release.p12` must show the same SHA-256 as `release_cert` in `build.sh`.
-- `build.sh release` compares the finished app's certificate with `release_cert` and stops if it is another one.
-- The test app never uses this key.
+Releases are signed with one key, which changed in version 3.1. It is kept outside this repository: the build reads
+`~/.config/turku-classes-signing/keystore.properties`, or the file named in `TURKU_CLASSES_SIGNING`, with the lines `storeFile` (full path),
+`storePassword`, `keyAlias` and `keyPassword`. Building for your own phone works without it. `build.sh release` compares the app's certificate
+with `release_cert` and stops if it is another one. The test app never uses this key.
