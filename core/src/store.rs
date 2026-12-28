@@ -45,7 +45,7 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
 impl Paths {
     pub fn new() -> Paths {
         // TODAYCLASSES_HOME keeps everything in one folder (used by the tests).
-        if let Some(home) = std::env::var_os("TODAYCLASSES_HOME") {
+        if let Some(home) = std::env::var_os("TODAYCLASSES_HOME").filter(|h| !h.is_empty()) {
             let h = PathBuf::from(home);
             return Paths { config: h.clone(), data: h.clone(), cache: h };
         }

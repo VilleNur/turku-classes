@@ -17,14 +17,26 @@ calendar's classes and `mine_days` only the user's own; the countdown, the remin
 
 ## Development
 
+Needs Rust 1.89 or newer.
+
 ```bash
 cargo test                                   # parser and agenda tests
-TODAYCLASSES_HOME=/tmp/tc cargo run -- set-url "file://$PWD/tests/fixtures/sample.ics"
+echo "file://$PWD/tests/fixtures/sample.ics" | TODAYCLASSES_HOME=/tmp/tc cargo run -- set-url
 TODAYCLASSES_HOME=/tmp/tc cargo run -- --now 2026-12-15T12:00:00+02:00 --days 5
 ```
 
 Course links use the study guides' public JSON API (`/api/course/<id>` and
 `/api/realizations/course/<id>`), the same one their web pages use.
+
+## Rules that are easy to break
+
+- **Links are secret.** They are never an argument in a command, because other programs can read those: use the terminal's question, stdin
+  or `--link-file` (a file of mode 0600, deleted after reading). `redact()` in `store.rs` cleans every error message.
+- **Names come from outside.** Put `--` before a course name or link in a command, as it may begin with `--`.
+- **The newest version of a class wins,** whatever order the calendar lists them in: first `SEQUENCE`, then the time stamps.
+- **An entry that can't be read is a warning,** not a removed class. `status` and each calendar then have a `warning` in the JSON.
+- **Every file is replaced in one step and private** (0600, in folders of mode 0700), and changed under a lock.
+- **A calendar has limits:** 32 MB, 1000 repeats of a class, 20 000 classes and 5 seconds for repeats. A `file://` link must be an ordinary file.
 
 `tests/fixtures/sample.ics` covers weekly recurrence, EXDATE, a moved session
 (RECURRENCE-ID), a Windows time-zone name, UTC times, all-day and cancelled

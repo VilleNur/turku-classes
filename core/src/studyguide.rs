@@ -16,11 +16,14 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 const HOSTS: &[(&str, &str)] = &[("opas.peppi.utu.fi", "UTU"), ("studiehandboken.abo.fi", "Åbo Akademi")];
 const MAX_DEPTH: usize = 2;
 /// Course pages looked at for one course. Each takes up to four requests.
 const MAX_PAGES: usize = 5;
+/// No new page is begun after this long, so that a slow server can't hold up everything.
+const MAX_TIME: Duration = Duration::from_secs(40);
 
 static COURSE_LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"https?://(studiehandboken\.abo\.fi|opas\.peppi\.utu\.fi)/(fi|en|sv)/(?:course|kurs|opintojakso)/([^/\s"<>)?#]+)/([0-9]+)/?(?:\?([^\s"<>)#]*))?"#).unwrap()
@@ -226,13 +229,14 @@ pub struct Found {
 pub fn offerings(link_text: &str) -> Result<Found, String> {
     let start = parse_link(link_text)?;
     let now = Utc::now().timestamp();
+    let began = Instant::now();
     let mut seen: HashSet<(String, String)> = HashSet::new();
     let mut queue = vec![(start.clone(), 0usize)];
     let mut found: Vec<Offering> = Vec::new();
     let mut first_error = None;
     let mut checked: Vec<CourseLink> = Vec::new();
     while let Some((link, depth)) = queue.pop() {
-        if checked.len() >= MAX_PAGES {
+        if checked.len() >= MAX_PAGES || began.elapsed() > MAX_TIME {
             break;
         }
         if !seen.insert((link.host.clone(), link.id.clone())) {

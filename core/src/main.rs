@@ -801,7 +801,11 @@ fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz) {
     // Only one copy checks at a time; others carry on with saved sessions.
     let Some(_guard) = store::lock(p, "links.lock", false) else { return };
     let mut results = Vec::new();
+    let began = std::time::Instant::now();
     for c in due {
+        if began.elapsed().as_secs() > 30 {
+            break; // the others next time: the timetable is waiting
+        }
         let r = studyguide::offerings(c.link.as_deref().unwrap()).and_then(|found| {
             found.offerings.into_iter()
                 .find(|x| Some(&x.realisation_id) == c.realisation_id.as_ref() && x.university == c.university)
