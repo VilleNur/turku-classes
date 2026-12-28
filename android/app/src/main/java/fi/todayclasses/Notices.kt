@@ -1,6 +1,5 @@
 package fi.todayclasses
 
-import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +7,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.edit
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Reminders before class, and notices when the timetable changed. */
 object Notices {
@@ -25,37 +28,45 @@ object Notices {
     private fun manager(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
     fun allowed(ctx: Context) = manager(ctx).areNotificationsEnabled()
 
+    /** The app, its widget and the alarms may all want to at the same moment; one reminder is enough. */
+    private val mutex = Mutex()
+
     /** Shows what is due now, then sets the alarm for the next reminder. */
-    suspend fun update(ctx: Context, a: Agenda) {
+    suspend fun update(ctx: Context, a: Agenda) = mutex.withLock {
+        // First, so that nothing that goes wrong below can cost the next reminder.
+        schedule(ctx, a)
         if (allowed(ctx)) {
             manager(ctx).createNotificationChannels(listOf(
                 NotificationChannel(REMINDERS, "Reminders before class", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(CHANGES, "Timetable changes", NotificationManager.IMPORTANCE_DEFAULT),
             ))
+            takeBack(ctx, a)
             if (remind(ctx)) showDue(ctx, a)
-            if (changes(ctx)) Core.takeChanges(ctx).forEach { (title, text) ->
-                show(ctx, "change|$title|$text", CHANGES, title, text)
+            // Each change is given out once, so closing the app must not come between.
+            if (changes(ctx)) withContext(NonCancellable) {
+                Core.takeChanges(ctx).forEach { (title, text) -> show(ctx, "change|$title|$text", CHANGES, title, text) }
             }
         }
-        schedule(ctx, a)
     }
 
-    private fun classes(a: Agenda) = a.mine.filter { !it.allDay && !it.cancelled }
+    /** Removes reminders of classes that were meanwhile cancelled, moved, hidden or removed. */
+    private fun takeBack(ctx: Context, a: Agenda) {
+        val valid = Reminders.classes(a.mine).map(Reminders::key)
+        manager(ctx).activeNotifications.filter { it.notification.channelId == REMINDERS && it.tag != null && it.tag !in valid }.forEach { manager(ctx).cancel(it.tag, it.id) }
+    }
 
     private fun showDue(ctx: Context, a: Agenda) {
         val now = System.currentTimeMillis() / 1000
         val sent = prefs(ctx).getStringSet("sent", emptySet())!!
-        val due = classes(a).filter { it.startTs > now && it.startTs - now <= minutes(ctx) * 60 }
-        val fresh = due.filter { key(it) !in sent }
+        val due = Reminders.due(a.mine, now, minutes(ctx))
+        val fresh = due.filter { Reminders.key(it) !in sent }
         fresh.forEach { i ->
             val text = "${i.start}–${i.end}" + if (i.room.isEmpty()) "" else " · ${i.room}"
             // Goes away by itself a while after the class has started.
-            show(ctx, key(i), REMINDERS, "${i.title} in ${(i.startTs - now + 59) / 60} min", text, until = i.startTs + 15 * 60)
+            show(ctx, Reminders.key(i), REMINDERS, "${i.title} in ${(i.startTs - now + 59) / 60} min", text, until = i.startTs + 15 * 60)
         }
-        if (fresh.isNotEmpty()) prefs(ctx).edit { putStringSet("sent", due.map(::key).toSet()) }
+        if (fresh.isNotEmpty()) prefs(ctx).edit { putStringSet("sent", due.map(Reminders::key).toSet()) }
     }
-
-    private fun key(i: Item) = "${i.startTs}|${i.title}"
 
     private fun show(ctx: Context, tag: String, channel: String, title: String, text: String, until: Long? = null) {
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -73,11 +84,10 @@ object Notices {
     }
 
     private fun schedule(ctx: Context, a: Agenda) {
-        val alarms = ctx.getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(ctx, 1, Intent(ctx, TickReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val now = System.currentTimeMillis() / 1000
-        val next = if (remind(ctx)) classes(a).map { it.startTs - minutes(ctx) * 60 }.filter { it > now }.minOrNull() else null
+        val next = if (remind(ctx)) Reminders.next(a.mine, now, minutes(ctx)) else null
         // Unlike the widget's alarm, this one wakes a sleeping phone.
-        if (next == null) alarms.cancel(pi) else alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next * 1000, pi)
+        if (next == null) Alarms.cancel(ctx, pi) else Alarms.set(ctx, next, wake = true, pi)
     }
 }

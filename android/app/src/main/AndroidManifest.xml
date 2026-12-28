@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- For reminders, and lets the widget change over when a class starts or ends, not up to an hour later. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- The same on Android 12, which doesn't know the one above. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
     <!-- No cloud backup: the timetable link contains a personal key. -->
     <application
@@ -36,6 +38,7 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
     </application>

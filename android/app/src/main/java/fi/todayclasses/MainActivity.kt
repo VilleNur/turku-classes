@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,9 +75,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -163,10 +166,11 @@ private fun AgendaScreen(openSettings: () -> Unit) {
                         val sub = when {
                             error != null -> null
                             a?.lastError != null -> "Could not update: ${a.lastError}"
+                            a?.warning != null -> "${a.warning}."
                             a?.lastSuccess != null -> "Updated ${updated(a.lastSuccess)}"
                             else -> null
                         }
-                        if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = if (a?.lastError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                        if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = if (a?.lastError != null || a?.warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                     }
                 },
                 actions = { TextButton(onClick = openSettings) { Text("Settings") } },
@@ -218,8 +222,8 @@ private fun ClassRow(i: Item, far: Boolean, bars: Boolean, several: Boolean) {
             if (i.room.isNotEmpty()) Text(i.room, color = if (on) text else c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             if (open) Text(more, Modifier.padding(top = 6.dp), color = text, style = MaterialTheme.typography.bodyMedium)
             if (i.ongoing) {
-                val now = System.currentTimeMillis() / 1000f
-                LinearProgressIndicator({ ((now - i.startTs) / (i.endTs - i.startTs).coerceAtLeast(1)).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 8.dp))
+                val now = System.currentTimeMillis() / 1000
+                LinearProgressIndicator({ i.progress(now) }, Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         }
     }
@@ -360,7 +364,7 @@ private fun CalendarRow(c: Calendar, several: Boolean, change: () -> Unit) =
             Text(c.name)
             val about = listOf(if (!several) "" else if (c.mine) "My classes" else "Only shown", c.host, if (c.host.isEmpty()) "" else "${c.sessions} classes ahead")
             Text(about.filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            c.lastError?.let { Text("Could not update: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            (c.lastError?.let { "Could not update: $it" } ?: c.warning?.let { "$it." })?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
         TextButton(change) { Text("Change") }
     }
@@ -401,7 +405,9 @@ private fun CalendarDialog(c: Calendar?, several: Boolean, close: () -> Unit, sa
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (!added) {
-                    OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), label = { Text(if (c == null) "Calendar link" else "New link (empty keeps the old)") }, placeholder = { Text("https://… or webcal://…") }, maxLines = 3)
+                    OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), label = { Text(if (c == null) "Calendar link" else "New link (empty keeps the old)") }, placeholder = { Text("https://… or webcal://…") }, maxLines = 3,
+                        // The link is like a password: the keyboard should not correct or suggest it.
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri))
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(if (c == null) "Name (optional)" else "Name") }, placeholder = { Text("For example Turku AMK") }, singleLine = true)
                 }
                 // A new calendar gets a free colour by itself. With a single calendar there is nothing to tell apart.
@@ -433,7 +439,8 @@ private fun NoticeSettings(agenda: Agenda?) {
     var changes by remember { mutableStateOf(Notices.changes(ctx)) }
     var allowed by remember { mutableStateOf(Notices.allowed(ctx)) }
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner) { owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { allowed = Notices.allowed(ctx) } }
+    var exact by remember { mutableStateOf(Alarms.exact(ctx)) }
+    LaunchedEffect(owner) { owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { allowed = Notices.allowed(ctx); exact = Alarms.exact(ctx) } }
     // Sets the alarm again, or removes it.
     val apply: () -> Unit = { agenda?.let { a -> scope.launch { attempt { Notices.update(ctx, a) } } } }
 
@@ -449,6 +456,11 @@ private fun NoticeSettings(agenda: Agenda?) {
         listOf(5, 10, 15, 30, 60).forEach { m ->
             FilterChip(minutes == m, { minutes = m; Notices.setMinutes(ctx, m); apply() }, { Text("$m min") })
         }
+    }
+    // Only on Android 12, where this can be turned off.
+    if (remind && !exact) {
+        Text("Reminders may come late, because this phone doesn't let the app set exact alarms.", color = MaterialTheme.colorScheme.error)
+        Button({ ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${ctx.packageName}".toUri())) }, Modifier.padding(vertical = 8.dp)) { Text("Allow exact alarms") }
     }
     SwitchRow("Tell me when classes are moved, added or cancelled", changes) { changes = it; Notices.setChanges(ctx, it); apply() }
 }
@@ -534,8 +546,6 @@ private suspend fun attempt(block: suspend () -> Unit): String? = try {
     block(); null
 } catch (e: CoreError) {
     e.message
-} catch (e: java.io.IOException) {
-    "The timetable program could not start: ${e.message}"
 }
 
 private fun updated(ts: Long): String {

@@ -1,6 +1,5 @@
 package fi.todayclasses
 
-import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -38,7 +37,7 @@ object Updates {
             .flatMap { listOf(it.startTs, it.endTs) }.filter { it > now }.plus(midnight).min()
         val pi = PendingIntent.getBroadcast(ctx, 0, Intent(ctx, TickReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // RTC does not wake a sleeping phone; the redraw then happens when it next wakes.
-        ctx.getSystemService(AlarmManager::class.java).setExact(AlarmManager.RTC, (next + 1) * 1000, pi)
+        Alarms.set(ctx, next + 1, wake = false, pi)
     }
 }
 

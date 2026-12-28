@@ -2,15 +2,18 @@ package fi.todayclasses
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.time.ZoneId
-import java.util.concurrent.TimeUnit
 
 data class Item(
     val title: String, val location: String, val room: String, val description: String, val startTs: Long, val endTs: Long,
@@ -18,6 +21,9 @@ data class Item(
     val mine: Boolean, val calendars: List<String>, val colours: List<String>,
 ) {
     val time get() = when { allDay -> "ALL DAY"; ongoing -> "NOW–$end"; else -> "$start–$end" }
+
+    /** How much of the class is over at [now], from 0 to 1. Subtracted as whole seconds: a Float has only every 128th of today's. */
+    fun progress(now: Long) = ((now - startTs).toFloat() / (endTs - startTs).coerceAtLeast(1)).coerceIn(0f, 1f)
 }
 
 /** [far]: a week or more ahead, shown in another color. */
@@ -27,12 +33,12 @@ data class Offering(val id: String, val code: String, val name: String, val univ
 /** A saved link, or the courses added by hand (id "added"). The link itself is never read back. */
 data class Calendar(
     val id: String, val name: String, val colour: String, val mine: Boolean,
-    val host: String = "", val sessions: Int = 0, val lastError: String? = null,
+    val host: String = "", val sessions: Int = 0, val lastError: String? = null, val warning: String? = null,
 )
 /** [days]: every calendar's classes. [mine]: the user's own, for reminders. */
 data class Agenda(
     val days: List<Day>, val mine: List<Item>, val courses: List<Course>, val calendars: List<Calendar>, val maxCalendars: Int, val added: Calendar,
-    val lastSuccess: Long?, val lastError: String?,
+    val lastSuccess: Long?, val lastError: String?, val warning: String?,
 ) {
     val hasUrl get() = calendars.isNotEmpty()
     val needsSetup get() = !hasUrl && courses.isEmpty()
@@ -49,33 +55,51 @@ class CoreError(message: String) : Exception(message)
  * libtodayclasses.so. Android only lets an app start programs from its library folder.
  */
 object Core {
+    /** Downloads and changes wait for each other. Reading the saved timetable never waits. */
     private val mutex = Mutex()
 
     /** The latest timetable, shared by the app and the widget. */
     val agenda = MutableStateFlow<Agenda?>(null)
 
-    private suspend fun run(ctx: Context, vararg args: String, stdin: String = ""): JSONObject = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val program = File(ctx.applicationInfo.nativeLibraryDir, "libtodayclasses.so").path
-            val home = File(ctx.filesDir, "todayclasses").apply { mkdirs() }
-            val p = ProcessBuilder(listOf(program) + args + listOf("--json", "--tz", ZoneId.systemDefault().id))
-                .redirectError(File(ctx.cacheDir, "stderr.txt"))
-                .apply { environment()["TODAYCLASSES_HOME"] = home.path }
-                .start()
-            p.outputStream.use { it.write(stdin.toByteArray()) }
-            val out = p.inputStream.bufferedReader().readText()
-            if (!p.waitFor(10, TimeUnit.SECONDS)) p.destroyForcibly()
-            val json = runCatching { JSONObject(out) }.getOrElse { throw CoreError("The timetable program gave no answer.") }
+    // The program gives up on a server after 25 seconds, but may ask several in turn for the study guide.
+    private const val ONLINE = 120L
+    private const val OFFLINE = 8L
+
+    private fun start(ctx: Context, args: List<String>, stdin: String, seconds: Long): String {
+        val program = File(ctx.applicationInfo.nativeLibraryDir, "libtodayclasses.so").path
+        val home = File(ctx.filesDir, "todayclasses").apply { mkdirs() }
+        return try {
+            Program.run(listOf(program, "--json", "--tz", ZoneId.systemDefault().id) + args, mapOf("TODAYCLASSES_HOME" to home.path), stdin, seconds)
+        } catch (e: IOException) {
+            throw CoreError("The timetable program could not start: ${e.message}")
+        } ?: throw CoreError("The timetable program took too long and was stopped. Try again.")
+    }
+
+    /** Runs the program and hands its answer to [read]. Whatever goes wrong is a [CoreError]. */
+    private suspend fun <T> run(ctx: Context, vararg args: String, stdin: String = "", offline: Boolean = false, read: (JSONObject) -> T): T {
+        val seconds = if (offline) OFFLINE else ONLINE
+        val out = if (offline) runInterruptible(Dispatchers.IO) { start(ctx, args.asList(), stdin, seconds) }
+        // Once begun, a change is finished, also when its screen is closed.
+        else mutex.withLock { withContext(NonCancellable + Dispatchers.IO) { start(ctx, args.asList(), stdin, seconds) } }
+        return try {
+            val json = JSONObject(out)
             json.optString("error").takeIf { it.isNotEmpty() && !json.has("days") }?.let { throw CoreError(it) }
-            json
+            read(json)
+        } catch (_: JSONException) {
+            throw CoreError("The timetable program gave no proper answer.")
         }
     }
+    private suspend fun change(ctx: Context, vararg args: String, stdin: String = "") = run(ctx, *args, stdin = stdin) {}
 
     /** [offline] only reads the saved timetable; otherwise it is downloaded when older than 15 minutes. */
     suspend fun loadAgenda(ctx: Context, offline: Boolean): Agenda {
-        val j = if (offline) run(ctx, "agenda", "--offline") else run(ctx, "agenda")
+        val a = if (offline) run(ctx, "agenda", "--offline", offline = true, read = ::agendaOf) else run(ctx, "agenda", read = ::agendaOf)
+        agenda.value = a
+        return a
+    }
+    private fun agendaOf(j: JSONObject): Agenda {
         val st = j.getJSONObject("status")
-        val a = Agenda(
+        return Agenda(
             days = j.getJSONArray("days").map { d ->
                 Day(d.getString("heading"), d.getString("label"), d.getBoolean("far"), d.getJSONArray("items").map(::item))
             },
@@ -84,50 +108,51 @@ object Core {
                 Course(it.getString("title"), it.getString("calendar"), it.getString("calendar_name"), it.getBoolean("hidden"), it.getInt("sessions"), it.getString("origin"), it.text("added_id"))
             },
             calendars = j.getJSONArray("calendars").map {
-                Calendar(it.getString("id"), it.getString("name"), it.getString("colour"), it.getBoolean("mine"), it.getString("host"), it.getInt("sessions"), it.text("last_error"))
+                Calendar(it.getString("id"), it.getString("name"), it.getString("colour"), it.getBoolean("mine"), it.getString("host"), it.getInt("sessions"), it.text("last_error"), it.text("warning"))
             },
             maxCalendars = j.getInt("max_calendars"),
             added = j.getJSONObject("added_look").let { Calendar("added", "Courses I added", it.getString("colour"), it.getBoolean("mine")) },
             lastSuccess = if (st.isNull("last_success")) null else st.getLong("last_success"),
             lastError = st.text("last_error"),
+            warning = st.text("warning"),
         )
-        agenda.value = a
-        return a
     }
 
-    suspend fun forceRefresh(ctx: Context) { run(ctx, "refresh") }
+    suspend fun forceRefresh(ctx: Context) { change(ctx, "refresh") }
 
     /** A link is saved only if it works. It goes through stdin, so it never shows up in a process list. */
     suspend fun addCalendar(ctx: Context, url: String, name: String) {
-        run(ctx, "add-calendar", "-", *nameArgs(name), stdin = url)
+        change(ctx, "add-calendar", "-", *nameArgs(name), stdin = url)
     }
     /** An empty [url] keeps the old link. */
     suspend fun setCalendar(ctx: Context, c: Calendar, url: String) {
         val link = if (url.isEmpty()) emptyArray() else arrayOf("--link", "-")
         val name = if (c.id == "added") emptyArray() else nameArgs(c.name)
-        run(ctx, "set-calendar", c.id, "--colour", c.colour.ifEmpty { "none" }, "--mine", if (c.mine) "yes" else "no", *name, *link, stdin = url)
+        change(ctx, "set-calendar", c.id, "--colour", c.colour.ifEmpty { "none" }, "--mine", if (c.mine) "yes" else "no", *name, *link, stdin = url)
     }
     private fun nameArgs(name: String) = if (name.isEmpty()) emptyArray() else arrayOf("--name", name)
-    suspend fun removeCalendar(ctx: Context, id: String) { run(ctx, "remove-calendar", id) }
-    suspend fun setHidden(ctx: Context, c: Course, hidden: Boolean) { run(ctx, if (hidden) "hide" else "show", c.title, "--calendar", c.calendar) }
-    suspend fun remove(ctx: Context, id: String) { run(ctx, "remove", id) }
+    suspend fun removeCalendar(ctx: Context, id: String) { change(ctx, "remove-calendar", "--", id) }
+    suspend fun setHidden(ctx: Context, c: Course, hidden: Boolean) { change(ctx, if (hidden) "hide" else "show", "--calendar", c.calendar, "--", c.title) }
+    suspend fun remove(ctx: Context, id: String) { change(ctx, "remove", "--", id) }
     /** Timetable changes not shown yet, as (title, text); each is given out once. */
     suspend fun takeChanges(ctx: Context): List<Pair<String, String>> =
-        run(ctx, "changes", "--take").getJSONArray("notices").map { it.getString("summary") to it.getString("body") }
+        run(ctx, "changes", "--take", offline = true) { j -> j.getJSONArray("notices").map { it.getString("summary") to it.getString("body") } }
 
     /** Hidden and added courses as a code for another device; never the timetable link. */
-    suspend fun exportCode(ctx: Context): String = run(ctx, "export").getString("code")
-    suspend fun importCode(ctx: Context, code: String): String = run(ctx, "import", stdin = code).getString("message")
+    suspend fun exportCode(ctx: Context): String = run(ctx, "export", offline = true) { it.getString("code") }
+    suspend fun importCode(ctx: Context, code: String): String = run(ctx, "import", stdin = code) { it.getString("message") }
 
     suspend fun paste(ctx: Context, name: String, text: String): Int =
-        run(ctx, "paste", "--name", name, stdin = text).getInt("upcoming")
+        run(ctx, "paste", "--name", name, stdin = text) { it.getInt("upcoming") }
 
     suspend fun offerings(ctx: Context, link: String): List<Offering> =
-        run(ctx, "offerings", link).getJSONArray("offerings").map {
-            Offering(it.getString("realisation_id"), it.getString("code"), it.getString("name"), it.getString("university"), it.getInt("upcoming"))
+        run(ctx, "offerings", "--", link) { j ->
+            j.getJSONArray("offerings").map {
+                Offering(it.getString("realisation_id"), it.getString("code"), it.getString("name"), it.getString("university"), it.getInt("upcoming"))
+            }
         }
     suspend fun addLink(ctx: Context, link: String, offering: String): String =
-        run(ctx, "add-link", link, "--offering", offering).getString("title")
+        run(ctx, "add-link", "--offering", offering, "--", link) { it.getString("title") }
 
     private fun item(i: JSONObject) = Item(
         i.getString("title"), i.getString("location"), i.getString("room"), i.getString("description"), i.getLong("start_ts"), i.getLong("end_ts"),
