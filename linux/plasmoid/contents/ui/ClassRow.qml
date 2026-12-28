@@ -79,6 +79,7 @@ Item {
                 text: row.item.title
                     + (row.item.cancelled ? "  " + i18n("(cancelled)") : "")
                     + (root.cfg.showRooms && !root.cfg.roomOwnLine && row.item.room ? "  ·  " + row.item.room : "")
+                textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 font.pointSize: Kirigami.Theme.defaultFont.pointSize * row.zoom
                 font.strikeout: row.item.cancelled
@@ -88,6 +89,7 @@ Item {
                 Layout.fillWidth: true
                 visible: root.cfg.showRooms && root.cfg.roomOwnLine && row.item.room !== ""
                 text: row.item.room
+                textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 font.pointSize: Kirigami.Theme.defaultFont.pointSize * row.zoom * 0.9
                 color: Kirigami.Theme.disabledTextColor
@@ -120,6 +122,7 @@ Item {
             row.item.location !== row.item.room ? row.item.location : "",
             row.item.description
         ].filter(s => s !== "").join("\n")
+        textFormat: Text.PlainText
         delay: Kirigami.Units.toolTipDelay
     }
 }

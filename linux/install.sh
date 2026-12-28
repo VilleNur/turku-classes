@@ -6,11 +6,17 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-command -v cargo >/dev/null || { echo "Rust is missing: sudo pacman -S rust"; exit 1; }
+core=../core  # the program itself, shared with the phone app
+need=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' $core/Cargo.toml)
+command -v cargo >/dev/null || { echo "Rust $need or newer is missing. On Arch: sudo pacman -S rust; elsewhere see https://rustup.rs" >&2; exit 1; }
+have=$(rustc --version | cut -d' ' -f2)
+[[ "$(printf '%s\n' "$need" "${have%%-*}" | sort -V | head -1)" == "$need" ]] ||
+    { echo "Rust $need or newer is needed, and this is $have. Update it, or see https://rustup.rs" >&2; exit 1; }
 
 echo "==> Building"
-core=../core  # the program itself, shared with the phone app
-cargo build --release --locked --manifest-path $core/Cargo.toml 2>/dev/null || cargo build --release --manifest-path $core/Cargo.toml
+# --locked: exactly the library versions that were tested, from Cargo.lock.
+cargo build --release --locked --manifest-path $core/Cargo.toml ||
+    { echo "Building failed, so nothing was installed or changed. The reason is above." >&2; exit 1; }
 
 echo "==> Installing the todayclasses command"
 install -Dm755 $core/target/release/todayclasses "$HOME/.local/bin/todayclasses"
@@ -33,7 +39,7 @@ Done.
             the next login, or after: systemctl --user restart plasma-plasmashell)
   Desktop:  right-click the desktop > Add or Manage Widgets > Turku Classes.
   Setup:    right-click the widget > Configure > paste your calendar link,
-            or in a terminal: todayclasses set-url 'https://…'
+            or in a terminal: todayclasses set-url (it asks for the link)
   Terminal: todayclasses            (today and tomorrow)
             todayclasses next       (one line, handy in a status bar)
 

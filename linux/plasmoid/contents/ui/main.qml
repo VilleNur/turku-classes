@@ -3,7 +3,6 @@ import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.kirigami as Kirigami
-import org.kde.plasma.plasma5support as P5Support
 import "code/tools.js" as Tools
 
 PlasmoidItem {
@@ -16,7 +15,8 @@ PlasmoidItem {
     // Latest helper output and state.
     property var agenda: null
     property string errorText: ""
-    property bool busy: false
+    property int running: 0
+    readonly property bool busy: running > 0
     property real nowTs: Date.now() / 1000
     property real lastTick: Date.now() / 1000
 
@@ -67,6 +67,8 @@ PlasmoidItem {
     readonly property var nextItem: upcoming.length > 0 ? upcoming[0] : null
     readonly property bool needsSetup: agenda !== null && !agenda.has_url && !agenda.has_courses
     readonly property string refreshError: agenda && agenda.status && agenda.status.last_error ? agenda.status.last_error : ""
+    // Updated, but some of it couldn't be read.
+    readonly property string warning: refreshError === "" && agenda && agenda.status && agenda.status.warning ? agenda.status.warning : ""
 
     readonly property string countdownText: {
         if (!cfg.showBadge || !nextItem)
@@ -136,13 +138,13 @@ PlasmoidItem {
         if (!nextItem)
             return !agenda ? i18n("Turku Classes") : allDays.length > 0 ? i18n("No classes of your own ahead") : i18n("No upcoming classes");
         if (nextItem.ongoing)
-            return i18n("Now: %1", nextItem.title);
+            return i18n("Now: %1", Tools.plain(nextItem.title));
         const secs = nextItem.start_ts - nowTs;
         if (secs < 12 * 3600 && dayPrefix(dayOf(nextItem)) === "")
-            return i18n("%1 %2", nextItem.title, Tools.relative(secs));
+            return i18n("%1 %2", Tools.plain(nextItem.title), Tools.relative(secs));
         if (ownDays[0].far)
             return i18n("No classes until %1", dayPrefix(dayOf(nextItem)).trim());
-        return i18n("Next: %1", nextItem.title);
+        return i18n("Next: %1", Tools.plain(nextItem.title));
     }
     toolTipTextFormat: Text.StyledText
     toolTipSubText: {
@@ -172,24 +174,9 @@ PlasmoidItem {
         return text;
     }
 
-    // Runs the helper program without blocking Plasma.
-    P5Support.DataSource {
+    Runner {
         id: exec
-        engine: "executable"
-        connectedSources: []
-        property var callbacks: ({})
-        onNewData: (source, data) => {
-            const cb = callbacks[source];
-            delete callbacks[source];
-            disconnectSource(source);
-            if (cb)
-                cb(data["exit code"], data["stdout"], data["stderr"]);
-        }
-        function run(args, cb) {
-            const c = Tools.command(root.cfg.command, args);
-            callbacks[c] = cb;
-            connectSource(c);
-        }
+        program: root.cfg.command
     }
 
     function agendaArgs(offline) {
@@ -206,9 +193,9 @@ PlasmoidItem {
     }
 
     function poll(offline) {
-        busy = true;
+        running += 1;
         exec.run(agendaArgs(offline), (code, out, err) => {
-            busy = false;
+            running -= 1;
             const r = Tools.parse(code, out, err);
             if (r.error) {
                 errorText = r.error;
@@ -221,8 +208,11 @@ PlasmoidItem {
     }
 
     function refreshNow() {
-        busy = true;
-        exec.run(["refresh", "--json"], () => poll(false));
+        running += 1;
+        exec.run(["refresh", "--json"], () => {
+            running -= 1;
+            poll(false);
+        });
     }
 
     Plasmoid.contextualActions: [

@@ -4,7 +4,6 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
 import org.kde.plasma.plasmoid
-import org.kde.plasma.plasma5support as P5Support
 import "code/tools.js" as Tools
 
 KCM.SimpleKCM {
@@ -17,32 +16,16 @@ KCM.SimpleKCM {
     property bool working: false
     property string zoneError: ""
 
-    P5Support.DataSource {
+    Runner {
         id: exec
-        engine: "executable"
-        connectedSources: []
-        property var callbacks: ({})
-        onNewData: (source, data) => {
-            const cb = callbacks[source];
-            delete callbacks[source];
-            disconnectSource(source);
-            if (cb)
-                cb(data["exit code"], data["stdout"], data["stderr"]);
-        }
-        function run(args, cb) {
-            const c = Tools.command(page.cfg_command, args);
-            callbacks[c] = cb;
-            connectSource(c);
-        }
+        program: page.cfg_command
     }
 
     function loadStatus() {
         exec.run(["status", "--json", "--offline"], (code, out, err) => {
             const r = Tools.parse(code, out, err);
             if (r.error) {
-                message.type = Kirigami.MessageType.Error;
-                message.text = r.error;
-                message.visible = true;
+                say(Kirigami.MessageType.Error, r.error);
             } else {
                 page.status = r.data;
             }
@@ -51,7 +34,7 @@ KCM.SimpleKCM {
 
     function say(type, text) {
         message.type = type;
-        message.text = text;
+        message.text = Tools.plain(text);
         message.visible = true;
     }
 
@@ -66,10 +49,11 @@ KCM.SimpleKCM {
     }
 
     // Runs a command that changes the calendars. `failed` gets the error instead of the page's message.
-    function change(args, done, failed) {
+    function change(args, done, failed, link) {
         working = true;
         message.visible = false;
-        exec.run(args, (code, out, err) => {
+        const run = link ? cb => exec.runWithLink(args, link, cb) : cb => exec.run(args, cb);
+        run((code, out, err) => {
             working = false;
             const r = Tools.parse(code, out, err);
             let error = r.error || "";
@@ -184,7 +168,7 @@ KCM.SimpleKCM {
                 text: i18n("Save link")
                 icon.name: "document-save"
                 enabled: urlField.text.trim() !== "" && !page.working
-                onClicked: page.change(["set-url", "--json", urlField.text.trim()], data => { urlField.text = ""; page.saved(data); })
+                onClicked: page.change(["set-url", "--json"], data => { urlField.text = ""; page.saved(data); }, null, urlField.text.trim())
             }
         }
 
@@ -240,8 +224,9 @@ KCM.SimpleKCM {
                         wrapMode: Text.Wrap
                         textFormat: Text.PlainText
                         font: Kirigami.Theme.smallFont
-                        color: entry.modelData.last_error ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+                        color: entry.modelData.last_error || entry.modelData.warning ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
                         text: entry.modelData.last_error ? i18n("Could not update: %1", entry.modelData.last_error)
+                            : entry.modelData.warning ? entry.modelData.warning + "."
                             : [entry.modelData.host,
                                i18np("%1 class ahead", "%1 classes ahead", entry.modelData.sessions),
                                entry.modelData.last_success ? i18n("updated %1", Tools.when(entry.modelData.last_success)) : ""].filter(t => t !== "").join("  ·  ")
@@ -343,9 +328,7 @@ KCM.SimpleKCM {
         }
         function save() {
             const link = linkField.text.trim(), name = nameField.text.trim();
-            const args = calendar ? ["set-calendar", "--json", calendar.id] : ["add-calendar", "--json", link];
-            if (calendar && link !== "")
-                args.push("--link", link);
+            const args = calendar ? ["set-calendar", "--json", calendar.id] : ["add-calendar", "--json"];
             if (name !== "")
                 args.push("--name", name);
             error = "";
@@ -353,7 +336,7 @@ KCM.SimpleKCM {
                 linkDialog.close();
                 if (link !== "")
                     page.saved(data);
-            }, e => error = e);
+            }, e => error = e, link);
         }
         title: calendar ? i18n("Change calendar") : i18n("Add another calendar")
         preferredWidth: Kirigami.Units.gridUnit * 26
@@ -400,7 +383,11 @@ KCM.SimpleKCM {
         id: removeDialog
         property var calendar: null
         title: i18n("Remove calendar?")
-        subtitle: calendar ? i18n("“%1” and its timetable will be removed from this computer. You need its link to add it again.", calendar.name) : ""
+        QQC2.Label {
+            text: removeDialog.calendar ? i18n("“%1” and its timetable will be removed from this computer. You need its link to add it again.", removeDialog.calendar.name) : ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
             Kirigami.Action {

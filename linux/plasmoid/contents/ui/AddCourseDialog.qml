@@ -48,7 +48,7 @@ Kirigami.Dialog {
     function fail(text) {
         busy = false;
         message.type = Kirigami.MessageType.Error;
-        message.text = text;
+        message.text = Tools.plain(text);
         message.visible = true;
     }
 
@@ -57,7 +57,7 @@ Kirigami.Dialog {
         message.visible = false;
         offerings = [];
         chosen = "";
-        runner.run(["offerings", "--json", linkField.text.trim()], (code, out, err) => {
+        runner.run(["offerings", "--json", "--", linkField.text.trim()], (code, out, err) => {
             busy = false;
             const r = Tools.parse(code, out, err);
             if (r.error)
@@ -76,9 +76,10 @@ Kirigami.Dialog {
 
     function addLink() {
         busy = true;
-        const args = ["add-link", "--json", linkField.text.trim(), "--offering", chosen];
+        const args = ["add-link", "--json", "--offering", chosen];
         if (showAs.text.trim() !== "")
             args.push("--name", showAs.text.trim());
+        args.push("--", linkField.text.trim());
         runner.run(args, (code, out, err) => {
             const r = Tools.parse(code, out, err);
             if (r.error)
@@ -193,6 +194,7 @@ Kirigami.Dialog {
                                     QQC2.Label {
                                         Layout.fillWidth: true
                                         text: offeringRow.modelData.name || offeringRow.modelData.code
+                                        textFormat: Text.PlainText
                                         wrapMode: Text.Wrap
                                     }
                                     QQC2.Label {
@@ -201,6 +203,7 @@ Kirigami.Dialog {
                                         font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.disabledTextColor
                                         wrapMode: Text.Wrap
+                                        textFormat: Text.PlainText
                                         text: [o.code, o.university,
                                                o.upcoming > 0
                                                    ? i18np("%1 class to come", "%1 classes to come", o.upcoming)

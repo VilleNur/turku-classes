@@ -4,7 +4,6 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
 import org.kde.plasma.plasmoid
-import org.kde.plasma.plasma5support as P5Support
 import "code/tools.js" as Tools
 
 // Every upcoming course, from the calendars and added by hand.
@@ -19,23 +18,9 @@ KCM.ScrollViewKCM {
     property bool loading: true
     readonly property bool severalCalendars: new Set(courses.filter(c => !c.added_id).map(c => c.calendar)).size > 1
 
-    P5Support.DataSource {
+    Runner {
         id: exec
-        engine: "executable"
-        connectedSources: []
-        property var callbacks: ({})
-        onNewData: (source, data) => {
-            const cb = callbacks[source];
-            delete callbacks[source];
-            disconnectSource(source);
-            if (cb)
-                cb(data["exit code"], data["stdout"], data["stderr"]);
-        }
-        function run(args, cb) {
-            const c = Tools.command(page.cfg_command, args);
-            callbacks[c] = cb;
-            connectSource(c);
-        }
+        program: page.cfg_command
     }
 
     function load() {
@@ -63,7 +48,7 @@ KCM.ScrollViewKCM {
     }
 
     function setHidden(course, hide) {
-        exec.run([hide ? "hide" : "show", "--json", "--calendar", course.calendar, course.title], () => changed());
+        exec.run([hide ? "hide" : "show", "--json", "--calendar", course.calendar, "--", course.title], () => changed());
     }
 
     function originText(c) {
@@ -76,7 +61,7 @@ KCM.ScrollViewKCM {
 
     function say(type, text) {
         pageMessage.type = type;
-        pageMessage.text = text;
+        pageMessage.text = Tools.plain(text);
         pageMessage.visible = true;
     }
 
@@ -173,6 +158,7 @@ KCM.ScrollViewKCM {
                     QQC2.Label {
                         Layout.fillWidth: true
                         text: entry.modelData.title
+                        textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: entry.modelData.hidden ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
                     }
@@ -192,6 +178,7 @@ KCM.ScrollViewKCM {
                 QQC2.Label {
                     visible: text !== ""
                     text: page.originText(entry.modelData)
+                    textFormat: Text.PlainText
                     color: Kirigami.Theme.disabledTextColor
                     font: Kirigami.Theme.smallFont
                 }
@@ -219,7 +206,7 @@ KCM.ScrollViewKCM {
             width: parent.width - Kirigami.Units.gridUnit * 4
             visible: !page.loading && page.courses.length === 0
             icon.name: page.errorText ? "dialog-warning" : "view-calendar-day"
-            text: page.errorText ? page.errorText : i18n("No upcoming courses yet")
+            text: page.errorText ? Tools.plain(page.errorText) : i18n("No upcoming courses yet")
             explanation: page.errorText ? "" : i18n("Save your calendar link under Timetable, or add a course here.")
             helpfulAction: Kirigami.Action {
                 icon.name: "list-add"
@@ -233,7 +220,11 @@ KCM.ScrollViewKCM {
         id: removeDialog
         property var course: null
         title: i18n("Remove course?")
-        subtitle: course ? i18n("“%1” will be removed from Turku Classes. You can add it again later.", course.title) : ""
+        QQC2.Label {
+            text: removeDialog.course ? i18n("“%1” will be removed from Turku Classes. You can add it again later.", removeDialog.course.title) : ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -242,13 +233,10 @@ KCM.ScrollViewKCM {
                 onTriggered: {
                     const id = removeDialog.course.added_id;
                     removeDialog.close();
-                    exec.run(["remove", "--json", id], (code, out, err) => {
+                    exec.run(["remove", "--json", "--", id], (code, out, err) => {
                         const r = Tools.parse(code, out, err);
-                        if (r.error) {
-                            pageMessage.type = Kirigami.MessageType.Error;
-                            pageMessage.text = r.error;
-                            pageMessage.visible = true;
-                        }
+                        if (r.error)
+                            page.say(Kirigami.MessageType.Error, r.error);
                         page.changed();
                     });
                 }
@@ -298,9 +286,7 @@ KCM.ScrollViewKCM {
         id: addDialog
         runner: exec
         onAdded: message => {
-            pageMessage.type = Kirigami.MessageType.Positive;
-            pageMessage.text = message;
-            pageMessage.visible = true;
+            page.say(Kirigami.MessageType.Positive, message);
             page.changed();
         }
     }

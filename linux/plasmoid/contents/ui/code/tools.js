@@ -8,8 +8,20 @@ function shq(s) {
 // Shell command for the helper. ~/.local/bin comes first because Plasma's
 // own PATH often lacks it.
 function command(program, args) {
-    const prog = (program || "todayclasses").trim();
-    return 'PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH" ' + prog + " " + args.map(shq).join(" ");
+    const prog = (program || "").trim() || "todayclasses";
+    const quoted = prog.startsWith("~/") ? '"$HOME"/' + shq(prog.slice(2)) : shq(prog);
+    return 'PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH" ' + quoted + " " + args.map(shq).join(" ");
+}
+
+// The UTF-8 bytes of a text as hexadecimal digits.
+function hex(s) {
+    return encodeURIComponent(s).replace(/%([0-9A-F]{2})|(.)/g, (m, code, c) => (code || c.charCodeAt(0).toString(16)).toLowerCase());
+}
+
+// For Kirigami's messages, which would show a text with tags as HTML: an invisible
+// character after each "<" keeps it from being a tag.
+function plain(s) {
+    return String(s).replace(/</g, "<\u200b");
 }
 
 // Parses the helper's output; returns {data} or {error}.

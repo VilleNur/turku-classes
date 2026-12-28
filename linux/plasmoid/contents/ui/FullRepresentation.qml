@@ -52,6 +52,7 @@ ColumnLayout {
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
                 text: root.toolTipMainText
+                textFormat: Text.PlainText
                 font.bold: true
                 font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom * 1.1
                 elide: Text.ElideRight
@@ -64,15 +65,18 @@ ColumnLayout {
                         return i18n("Loading…");
                     if (root.refreshError)
                         return i18n("Could not update: %1", root.refreshError);
+                    if (root.warning)
+                        return root.warning + ".";
                     const st = root.agenda && root.agenda.status;
                     if (st && st.last_success)
                         return i18n("Updated %1", Tools.when(st.last_success));
                     return "";
                 }
-                color: root.refreshError ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+                textFormat: Text.PlainText
+                color: root.refreshError || root.warning ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
                 font.pointSize: Kirigami.Theme.smallFont.pointSize * full.zoom
                 elide: Text.ElideRight
-                wrapMode: root.refreshError ? Text.Wrap : Text.NoWrap
+                wrapMode: root.refreshError || root.warning ? Text.Wrap : Text.NoWrap
                 maximumLineCount: 3
             }
         }
@@ -111,7 +115,7 @@ ColumnLayout {
             visible: root.errorText !== ""
             iconName: "dialog-warning"
             text: i18n("Turku Classes cannot run")
-            explanation: root.errorText
+            explanation: Tools.plain(root.errorText)
         }
 
         PlasmaExtras.PlaceholderMessage {

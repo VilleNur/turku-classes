@@ -2,6 +2,7 @@
 name = "todayclasses"
 version = "3.0.0"
 edition = "2024"
+rust-version = "1.89"
 description = "Shows your upcoming classes from an iCalendar subscription"
 license = "MIT"
 publish = false
