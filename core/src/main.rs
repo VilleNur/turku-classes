@@ -3,7 +3,7 @@ mod agenda;
 mod calendars;
 mod changes;
 mod ics;
-mod important;
+mod marks;
 mod reminders;
 mod rooms;
 mod store;
@@ -32,6 +32,7 @@ Commands:
   courses               List courses; hidden ones are marked
   hide <TITLE>          Hide a course (with --calendar ID only in that calendar)
   show <TITLE>          Show a hidden course again
+                        With --at, both are about a single class
   mark <TITLE>          Mark a class as important; --at says when it begins
   unmark <TITLE>        Remove the mark
   changes               What changed in the timetable during the last week
@@ -63,12 +64,12 @@ Options:
   --days <1-5>          How many teaching days to show (default: 2 in the terminal, 5 in JSON)
   --schedule <1-7>      With agenda --json: also every day of a week view, empty ones too
   --from <DAYS>         With --schedule: how many days from today it begins (default: 0)
-  --hidden              With agenda --json: the classes of hidden courses too, marked as hidden
+  --hidden              With agenda --json: the hidden classes too, marked as hidden
   --tz <ZONE>           Time zone such as Europe/Helsinki (default: settings, then system)
   --offline             Use the saved timetable; do not download
   --notify <MINUTES>    With agenda: send a desktop notification this long before each class
   --notify-changes      With agenda: send a desktop notification when the timetable changed
-  --at <SECONDS>        With mark and unmark: the start of the class (start_ts in the JSON)
+  --at <SECONDS>        With hide, show, mark and unmark: the start of the class (start_ts in the JSON)
   --take                With changes: only those not announced yet, and mark them announced
   --offering <CODE>     With add-link: which offering (code or id from offerings)
   --name <NAME>         With add-link: title to show instead of the course name;
@@ -236,6 +237,11 @@ fn run(o: &Opts) -> Result<(), String> {
             if title.trim().is_empty() {
                 return Err(format!("usage: todayclasses {} <TITLE>", o.cmd));
             }
+            if let Some(start) = o.at {
+                marks::set(&p, marks::HIDDEN, &title, start, o.cmd == "hide", Utc::now().timestamp())?;
+                if o.json { println!("{}", json!({ "ok": true })) } else { println!("{} one class of {title}", if o.cmd == "hide" { "Hidden:" } else { "Shown:" }) }
+                return Ok(());
+            }
             let cfg = Config::load(&p)?;
             let known = || cfg.calendars.iter().map(|c| c.id.clone()).chain([calendars::ADDED.to_string()]);
             let ids: Vec<String> = known().filter(|id| o.calendar.as_ref().is_none_or(|c| c == id)).collect();
@@ -258,7 +264,7 @@ fn run(o: &Opts) -> Result<(), String> {
             let (false, Some(start)) = (title.trim().is_empty(), o.at) else {
                 return Err(format!("usage: todayclasses {} <TITLE> --at <SECONDS>", o.cmd));
             };
-            important::set(&p, &title, start, o.cmd == "mark", Utc::now().timestamp())?;
+            marks::set(&p, marks::IMPORTANT, &title, start, o.cmd == "mark", Utc::now().timestamp())?;
             if o.json { println!("{}", json!({ "ok": true })) } else { println!("{} {title}", if o.cmd == "mark" { "Marked as important:" } else { "Mark removed:" }) }
         }
         "set-url" => cmd_set_url(o, &p)?,
@@ -483,9 +489,10 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
         occurrences: added::occurrences(&added_list),
         ..Default::default()
     });
-    let marks = std::rc::Rc::new(important::load(p));
+    let [important, hidden_classes] = [marks::IMPORTANT, marks::HIDDEN].map(|f| std::rc::Rc::new(marks::load(p, f)));
     for s in &mut sources {
-        s.important = marks.clone();
+        s.important = important.clone();
+        s.hidden_classes = hidden_classes.clone();
     }
     // The newest text of each class.
     for c in changes::recent(p, now.timestamp()) {
@@ -527,6 +534,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
                 "max_calendars": calendars::MAX,
                 "added_look": cfg.added,
                 "days": days,
+                "any_hidden": agenda::any_hidden(&sources, now, tz),
                 "mine_days": mine_days,
                 "next": agenda::next_item(&mine_days),
                 "has_courses": !added_list.is_empty(),
@@ -793,7 +801,7 @@ fn cmd_remove(o: &Opts, p: &Paths) -> Result<(), String> {
     }
     let left: std::collections::BTreeSet<String> = added::load(p).into_iter().map(|c| c.title).collect();
     changes::keep_only(p, |c| c.calendar != calendars::ADDED || left.contains(&c.course));
-    important::keep_only(p, &store::titles(p));
+    marks::keep_only(p, &store::titles(p));
     if o.json { println!("{}", json!({ "ok": true, "removed": removed })) } else { println!("Removed {key}.") }
     Ok(())
 }
@@ -881,7 +889,7 @@ fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz) {
         Ok(())
     });
     if saved.is_ok() {
-        important::follow(p, &changed);
+        marks::follow(p, &changed);
     }
     if saved.is_ok() && cfg.added.mine {
         changes::record(p, changed, now);

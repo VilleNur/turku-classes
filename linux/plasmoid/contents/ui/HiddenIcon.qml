@@ -1,7 +1,7 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 
-// In the corner of a hidden course's class, when hidden ones are shown.
+// In the corner of a hidden class, when hidden ones are shown.
 Kirigami.Icon {
     anchors.bottom: parent.bottom
     anchors.right: parent.right

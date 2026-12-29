@@ -13,6 +13,7 @@ KCM.SimpleKCM {
     property alias cfg_weekDays: weekDaysSpin.value
     property string cfg_weekend
     property alias cfg_days: daysCombo.currentIndex
+    property alias cfg_ctrlClick: ctrlClickCheck.checked
     property string cfg_accent
     property alias cfg_textScale: scaleSlider.value
     property alias cfg_classSpacing: classSpacingSlider.value
@@ -99,6 +100,14 @@ KCM.SimpleKCM {
             visible: !page.weekView
             enabled: roomsCheck.checked
             text: i18n("On its own line, under the course")
+        }
+        QQC2.CheckBox {
+            id: ctrlClickCheck
+            Kirigami.FormData.label: i18n("Hidden classes:")
+            text: i18n("Ctrl+Click anywhere in the widget shows or hides them")
+        }
+        Hint {
+            text: i18n("The eye button at the top of the widget does the same. It is there when something is hidden.")
         }
 
         Item {

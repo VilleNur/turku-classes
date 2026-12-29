@@ -15,7 +15,18 @@ ColumnLayout {
     readonly property real maxPopupHeight: root.cfg.fitAll
         ? Screen.desktopAvailableHeight * 0.85
         : Kirigami.Units.gridUnit * root.cfg.popupHeight
-    HiddenToggle {}
+    HiddenToggle {
+        // Beside the layout and not in it, to cover all of it.
+        parent: full.parent
+        anchors.fill: parent
+        z: 1
+        onToggled: {
+            if (root.hasHidden || root.showHidden)
+                root.showHidden = !root.showHidden;
+            else if (full.ready)
+                full.say(i18n("Nothing is hidden."), null);
+        }
+    }
 
     // The class whose details are open, and its day.
     property var openItem: null
@@ -31,12 +42,12 @@ ColumnLayout {
         openItem = item;
     }
 
-    // What was just done, and the hidden course that can be brought back: { title, ids }
+    // What was just done, and what was hidden, for Undo
     property string message: ""
-    property var hiddenCourse: null
-    function say(text, course) {
+    property var hiddenLast: null
+    function say(text, hidden) {
         message = text;
-        hiddenCourse = course;
+        hiddenLast = hidden;
         messageTime.restart();
     }
     function mark(item, on) {
@@ -47,21 +58,26 @@ ColumnLayout {
                 openItem = Object.assign({}, openItem, { important: on });
         });
     }
-    // The course in each calendar that the class is in.
-    function setHidden(course, hide) {
-        const [id, ...rest] = course.ids;
-        root.act([hide ? "hide" : "show", "--calendar", id, "--json", "--", course.title], error => {
+    // what: { title, start } is one class, { title, ids } the course in each calendar that has the class.
+    function setHidden(what, hide) {
+        const course = what.ids !== undefined;
+        const [id, ...rest] = what.ids || [];
+        root.act([hide ? "hide" : "show", ...(course ? ["--calendar", id] : ["--at", String(what.start)]), "--json", "--", what.title], error => {
+            const all = course ? { title: what.title, ids: what.all || what.ids } : what;
             if (error) {
                 say(error, null);
             } else if (rest.length > 0) {
-                setHidden({ title: course.title, ids: rest, all: course.all || course.ids }, hide);
+                setHidden({ title: what.title, ids: rest, all: all.ids }, hide);
             } else if (hide) {
                 openItem = null;
-                say(i18n("Hidden: %1", course.title), { title: course.title, ids: course.all || course.ids });
+                say(course ? i18n("Hidden, the whole course: %1", what.title) : i18n("Hidden, only this class: %1", what.title), all);
             } else {
                 message = "";
-                if (openItem && openItem.title === course.title)
-                    openItem = Object.assign({}, openItem, { hidden: false });
+                if (openItem && openItem.title === what.title) {
+                    const now = Object.assign({}, openItem, course ? { course_hidden: false } : { class_hidden: false });
+                    now.hidden = now.course_hidden || now.class_hidden;
+                    openItem = now;
+                }
             }
         });
     }
@@ -154,8 +170,10 @@ ColumnLayout {
             checked: root.showHidden
             onToggled: root.showHidden = checked
             display: QQC2.AbstractButton.IconOnly
-            text: i18n("Show hidden courses")
-            PlasmaComponents3.ToolTip.text: text + "\n" + i18n("Or Ctrl+click anywhere in the widget")
+            text: i18n("Show hidden")
+            PlasmaComponents3.ToolTip.text: root.cfg.ctrlClick
+                ? (root.showHidden ? i18n("Hidden shown (click or Ctrl+Click anywhere to hide)") : i18n("Show hidden (click or Ctrl+Click anywhere)"))
+                : (root.showHidden ? i18n("Hidden shown (click to hide)") : text)
             PlasmaComponents3.ToolTip.visible: hovered
             PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
@@ -246,7 +264,7 @@ ColumnLayout {
             zoom: full.zoom
             onClosed: full.openItem = null
             onMarkAsked: on => full.mark(item, on)
-            onHideAsked: on => full.setHidden({ title: item.title, ids: item.calendar_ids }, on)
+            onHideAsked: (wholeCourse, on) => full.setHidden(wholeCourse ? { title: item.title, ids: item.calendar_ids } : { title: item.title, start: item.start_ts }, on)
         }
 
         PlasmaComponents3.ScrollView {
@@ -312,10 +330,10 @@ ColumnLayout {
             elide: Text.ElideRight
         }
         PlasmaComponents3.Button {
-            visible: full.hiddenCourse !== null
+            visible: full.hiddenLast !== null
             icon.name: "edit-undo-symbolic"
             text: i18n("Undo")
-            onClicked: full.setHidden(full.hiddenCourse, false)
+            onClicked: full.setHidden(full.hiddenLast, false)
         }
     }
 }

@@ -40,8 +40,10 @@ link, cache and hidden-course list.
 - **Click a class** to see its room, full address and description, such as the teacher. The texts can be copied. From there you can also:
   - **Mark as important,** for example an exam. It gets a ★ and stands out in the week and the list. The mark follows the class if
     it is moved.
-  - **Hide this course,** with *Undo* for a while. To bring it back later, press the eye at the top, which is there when something is
-    hidden, or `Ctrl`+click anywhere in the widget. Hidden classes are then shown faintly. Click one and choose *Show this course again*. Settings > Courses has them all too.
+  - **Hide this class,** only that one, or **Hide the whole course.** *Undo* is there for a while. To bring something back later,
+    press the eye at the top, which is there when something is hidden, or `Ctrl`+click anywhere in the widget. Hidden classes are then
+    shown faintly. Click one to show it again. Settings > Courses has the hidden courses too, and Settings > Appearance can turn
+    `Ctrl`+click off. A hidden class stays hidden if it is moved.
 - **An orange dot** is on a class that was moved, added, cancelled or got another room in the last week. Its details tell what
   changed. Only for *My classes*.
 - **Hover** over the icon to see the current or next class, its room, and the class after it.
@@ -127,7 +129,8 @@ todayclasses paste "Lab work" < timetable.txt      (or type the lines, then Ctrl
 todayclasses added        added courses, with their ids
 todayclasses remove <ID or NAME>
 todayclasses changes      what changed during the last week
-todayclasses mark "Exam" --at 1798960500      mark a class as important; unmark removes it (--at: its start_ts in agenda --json)
+todayclasses mark "Exam" --at 1798960500      mark a class as important; unmark removes it (--at: its start_ts in agenda --json).
+                          hide and show take --at too, for one class
 todayclasses export       code with hidden and added courses; import reads it
 ```
 
@@ -174,6 +177,7 @@ and add your courses again.
 | `~/.config/todayclasses/config.toml` | calendar links with their names and colours, readable only by you (mode 600); optional `timezone = "Europe/Helsinki"` |
 | `~/.local/share/todayclasses/hidden.json` | hidden course titles of each calendar (mode 600) |
 | `~/.local/share/todayclasses/important.json` | classes marked as important (mode 600) |
+| `~/.local/share/todayclasses/hidden-classes.json` | single hidden classes (mode 600) |
 | `~/.local/share/todayclasses/added.json` | linked and pasted courses (mode 600) |
 | `~/.cache/todayclasses/` | downloaded timetables, refresh status, changes of the last week, reminders already sent (mode 600) |
 

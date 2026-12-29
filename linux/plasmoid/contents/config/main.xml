@@ -52,6 +52,10 @@
       <label>Weekend days without classes in the week view: "line", "show" or "hide"</label>
       <default>line</default>
     </entry>
+    <entry name="ctrlClick" type="Bool">
+      <label>Ctrl+click anywhere in the widget shows or hides what is hidden, like the eye button</label>
+      <default>true</default>
+    </entry>
     <entry name="accent" type="String">
       <default>system</default>
     </entry>

@@ -3,6 +3,7 @@
 //! ~/.config/todayclasses/config.toml   calendar links (mode 0600), optional time zone
 //! ~/.local/share/todayclasses/hidden.json   hidden course titles of each calendar
 //! ~/.local/share/todayclasses/important.json   classes marked as important
+//! ~/.local/share/todayclasses/hidden-classes.json   single hidden classes
 //! ~/.cache/todayclasses/calendar.json   expanded sessions + refresh status of each calendar
 //! ~/.cache/todayclasses/changes.json    what changed in the last week
 //!
@@ -12,7 +13,7 @@ use crate::added;
 use crate::calendars::{self, Calendar, Look};
 use crate::changes::{self, Change};
 use crate::ics::{self, Expanded, Occurrence, Problem, Span};
-use crate::important;
+use crate::marks;
 use crate::reminders;
 use chrono::{Duration, Utc};
 use chrono_tz::Tz;
@@ -68,7 +69,7 @@ impl Paths {
         };
         for (dir, files) in [
             (&self.config, &["config.toml"][..]),
-            (&self.data, &["hidden.json", "added.json", "important.json"]),
+            (&self.data, &["hidden.json", "added.json", marks::IMPORTANT, marks::HIDDEN]),
             (&self.cache, &["calendar.json", "changes.json", "notified.json", "refresh.lock", "changes.lock", "notify.lock", "added.lock", "links.lock", "config.lock"]),
         ] {
             if dir.ends_with("todayclasses") {
@@ -247,7 +248,7 @@ pub fn forget(p: &Paths, id: &str) -> Result<(), String> {
     // Changes saved before version 3.1 don't say their calendar.
     changes::keep_only(p, |c| if c.calendar.is_empty() { all.contains(&c.course) } else { c.calendar != id || own.iter().any(|o| o.title == c.course) });
     reminders::forget(p, &all);
-    important::keep_only(p, &all);
+    marks::keep_only(p, &all);
     Ok(())
 }
 
@@ -567,7 +568,7 @@ pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, force: bool) -> Vec<Cache> {
         // Keep the downloaded timetables for this run even if they cannot be saved.
         caches.iter_mut().for_each(|c| c.status.last_error = Some(e.clone()));
     } else {
-        important::follow(p, &all_changed);
+        marks::follow(p, &all_changed);
         changes::record(p, changed, now);
     }
     caches

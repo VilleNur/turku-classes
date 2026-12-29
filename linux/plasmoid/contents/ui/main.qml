@@ -24,14 +24,12 @@ PlasmoidItem {
     readonly property bool weekView: cfg.view === "week" || (cfg.view === "" && !onDesktop)
     property var schedule: null
     property int weekOffset: 0
-    // The classes of hidden courses too, to bring one back. Never for the countdown and reminders.
+    // Hidden classes too, to bring one back. Never for the countdown and reminders.
     property bool showHidden: false
     onShowHiddenChanged: poll(true)
-    function toggleHidden() {
-        if (hasHidden || showHidden)
-            showHidden = !showHidden;
-    }
-    readonly property bool hasHidden: agenda !== null && (agenda.courses || []).some(c => c.hidden)
+    readonly property bool hasHidden: agenda !== null && agenda.any_hidden === true
+    // The last one was brought back.
+    onHasHiddenChanged: if (!hasHidden) showHidden = false
     readonly property real nowMinute: schedule && agenda ? schedule.now_min + (nowTs - agenda.now) / 60 : 0
 
     function showWeek(offset) {

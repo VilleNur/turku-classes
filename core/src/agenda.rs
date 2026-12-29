@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
-use crate::important::{Mark, Marks};
+use crate::marks::{Mark, Marks};
 use crate::rooms;
 
 pub const MAX_DAYS: usize = 5;
@@ -32,6 +32,17 @@ pub struct Source {
     /// What changed lately, by course and start.
     pub changes: HashMap<(String, i64), String>,
     pub important: Rc<Marks>,
+    /// Single hidden classes. `hidden` has whole courses.
+    pub hidden_classes: Rc<Marks>,
+}
+
+impl Source {
+    fn hides_class(&self, o: &Occurrence, start: i64) -> bool {
+        self.hidden_classes.contains(&Mark { title: o.title.clone(), start })
+    }
+    fn hides(&self, o: &Occurrence, tz: Tz) -> bool {
+        self.hidden.contains(&o.title) || (!self.hidden_classes.is_empty() && self.hides_class(o, o.bounds(tz).0))
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -60,8 +71,10 @@ pub struct Item {
     pub change: String,
     /// Marked by the user.
     pub important: bool,
-    /// Of a hidden course, and only here because hidden ones were asked for.
+    /// Only here because hidden ones were asked for: the class, its course or both are hidden.
     pub hidden: bool,
+    pub course_hidden: bool,
+    pub class_hidden: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -156,6 +169,8 @@ fn put(day: &mut Vec<Item>, item: Item) {
             i.calendars.extend(item.calendars);
             i.colours.extend(item.colours);
             i.calendar_ids.extend(item.calendar_ids);
+            i.course_hidden |= item.course_hidden;
+            i.class_hidden |= item.class_hidden;
             if i.change.is_empty() {
                 i.change = item.change;
             }
@@ -185,7 +200,9 @@ fn item_of(source: &Source, o: &Occurrence, now_ts: i64, tz: Tz) -> Item {
         calendar_ids: vec![source.id.clone()],
         change: source.changes.get(&(o.title.clone(), s)).cloned().unwrap_or_default(),
         important: source.important.contains(&Mark { title: o.title.clone(), start: s }),
-        hidden: source.hidden.contains(&o.title),
+        hidden: source.hidden.contains(&o.title) || source.hides_class(o, s),
+        course_hidden: source.hidden.contains(&o.title),
+        class_hidden: source.hides_class(o, s),
     }
 }
 
@@ -215,7 +232,7 @@ pub fn build_days(sources: &[Source], only_mine: bool, all: bool, now: DateTime<
 
     let classes = sources.iter().filter(|s| s.mine || !only_mine).flat_map(|s| s.occurrences.iter().map(move |o| (s, o)));
     for (source, o) in classes {
-        if !all && source.hidden.contains(&o.title) {
+        if !all && source.hides(o, tz) {
             continue;
         }
         let (s, e) = o.bounds(tz);
@@ -278,7 +295,7 @@ pub fn build_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz,
     let mut later: Option<NaiveDate> = None;
 
     for source in sources {
-        for o in source.occurrences.iter().filter(|o| all || !source.hidden.contains(&o.title)) {
+        for o in source.occurrences.iter().filter(|o| all || !source.hides(o, tz)) {
             let (start, end) = dates(o, tz);
             if start >= after {
                 if o.cancelled {
@@ -320,6 +337,11 @@ pub fn build_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz,
         days: days.collect(),
         later: later.map(|d| Later { date: d.format("%Y-%m-%d").to_string(), weekday: weekday(d), days_away: (d - today).num_days() }),
     }
+}
+
+/// Whether there is anything hidden that the user could bring back.
+pub fn any_hidden(sources: &[Source], now: DateTime<Utc>, tz: Tz) -> bool {
+    sources.iter().any(|s| s.occurrences.iter().any(|o| s.hides(o, tz) && o.bounds(tz).1 > now.timestamp()))
 }
 
 /// Every course title with unfinished sessions, hidden or not, calendar by calendar.
@@ -487,9 +509,30 @@ mod tests {
         assert!(all.days[0].items[0].item.hidden);
         let days = |all| build_days(&sources, false, all, now, tz, 9).iter().flat_map(|d| &d.items).filter(|i| i.hidden).count();
         assert_eq!((days(false), days(true)), (0, 1));
+        assert!(any_hidden(&sources, now, tz));
 
         let s = build_schedule(&sources, false, now, tz, 30, 1);
         assert_eq!((s.days.len(), s.days[0].date.as_str(), s.days[0].items.len(), s.later.is_none()), (1, "2027-01-15", 1, true));
         assert_eq!(serde_json::to_value(&s).unwrap()["days"][0]["items"][0]["title"], "Far");
+    }
+
+    #[test]
+    fn one_class_can_be_hidden() {
+        let tz = chrono_tz::Europe::Helsinki;
+        let now = Utc.with_ymd_and_hms(2027, 1, 11, 8, 0, 0).unwrap();
+        let class = |day| timed("Algebra", &format!("2027-01-{day} 10:00"), &format!("2027-01-{day} 12:00"));
+        let start = |day| tz.with_ymd_and_hms(2027, 1, day, 10, 0, 0).unwrap().timestamp();
+        let mut s = source("1", true, "", vec![class(12), class(13)]);
+        assert!(!any_hidden(std::slice::from_ref(&s), now, tz));
+        s.hidden_classes = Rc::new([Mark { title: "Algebra".into(), start: start(12) }].into());
+        let sources = [s];
+        let seen = |all| build_days(&sources, true, all, now, tz, 9).into_iter().flat_map(|d| d.items).map(|i| (i.start_ts, i.hidden, i.class_hidden, i.course_hidden)).collect::<Vec<_>>();
+        assert_eq!(seen(false), [(start(13), false, false, false)]);
+        assert_eq!(seen(true), [(start(12), true, true, false), (start(13), false, false, false)]);
+        let week = |all| build_schedule(&sources, all, now, tz, 0, 7).days.iter().map(|d| d.items.len()).sum::<usize>();
+        assert_eq!((week(false), week(true)), (1, 2));
+        // The course itself is not hidden, and there is something to bring back until the class has passed.
+        assert!(!courses(&sources, now, tz)[0].hidden && any_hidden(&sources, now, tz));
+        assert!(!any_hidden(&sources, now + chrono::Duration::hours(30), tz));
     }
 }
