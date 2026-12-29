@@ -40,7 +40,8 @@ link, cache and hidden-course list.
 - **Click a class** to see its room, full address and description, such as the teacher. The texts can be copied. From there you can also:
   - **Mark as important,** for example an exam. It gets a ★ and stands out in the week and the list. The mark follows the class if
     it is moved.
-  - **Hide this course,** with *Undo* for a while. Later it can be brought back in Settings > Courses.
+  - **Hide this course,** with *Undo* for a while. To bring it back later, press the eye at the top, which is there when something is
+    hidden: hidden classes are then shown faintly. Click one and choose *Show this course again*. Settings > Courses has them all too.
 - **An orange dot** is on a class that was moved, added, cancelled or got another room in the last week. Its details tell what
   changed. Only for *My classes*.
 - **Hover** over the icon to see the current or next class, its room, and the class after it.

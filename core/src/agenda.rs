@@ -60,6 +60,8 @@ pub struct Item {
     pub change: String,
     /// Marked by the user.
     pub important: bool,
+    /// Of a hidden course, and only here because hidden ones were asked for.
+    pub hidden: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -145,6 +147,7 @@ fn put(day: &mut Vec<Item>, item: Item) {
         (i.start_ts, i.end_ts, i.all_day, i.cancelled) == (item.start_ts, item.end_ts, item.all_day, item.cancelled)
             && i.title == item.title
             && i.location == item.location
+            && i.hidden == item.hidden
             && !i.calendars.contains(&item.calendars[0])
     };
     match day.iter_mut().find(|i| same(i)) {
@@ -182,6 +185,7 @@ fn item_of(source: &Source, o: &Occurrence, now_ts: i64, tz: Tz) -> Item {
         calendar_ids: vec![source.id.clone()],
         change: source.changes.get(&(o.title.clone(), s)).cloned().unwrap_or_default(),
         important: source.important.contains(&Mark { title: o.title.clone(), start: s }),
+        hidden: source.hidden.contains(&o.title),
     }
 }
 
@@ -203,15 +207,15 @@ fn label(date: NaiveDate, today: NaiveDate) -> String {
 }
 
 /// Up to `max_days` days that still have unfinished, visible sessions.
-/// With `only_mine`, just the user's own classes.
-pub fn build_days(sources: &[Source], only_mine: bool, now: DateTime<Utc>, tz: Tz, max_days: usize) -> Vec<Day> {
+/// With `only_mine`, just the user's own classes. With `all`, hidden ones too.
+pub fn build_days(sources: &[Source], only_mine: bool, all: bool, now: DateTime<Utc>, tz: Tz, max_days: usize) -> Vec<Day> {
     let now_ts = now.timestamp();
     let today = now.with_timezone(&tz).date_naive();
     let mut by_day: BTreeMap<NaiveDate, Vec<Item>> = BTreeMap::new();
 
-    let all = sources.iter().filter(|s| s.mine || !only_mine).flat_map(|s| s.occurrences.iter().map(move |o| (s, o)));
-    for (source, o) in all {
-        if source.hidden.contains(&o.title) {
+    let classes = sources.iter().filter(|s| s.mine || !only_mine).flat_map(|s| s.occurrences.iter().map(move |o| (s, o)));
+    for (source, o) in classes {
+        if !all && source.hidden.contains(&o.title) {
             continue;
         }
         let (s, e) = o.bounds(tz);
@@ -264,8 +268,8 @@ fn dates(o: &Occurrence, tz: Tz) -> (NaiveDate, NaiveDate) {
     (first, last.max(first))
 }
 
-/// The `count` days that begin `from` days from today, for the week view.
-pub fn build_schedule(sources: &[Source], now: DateTime<Utc>, tz: Tz, from: i64, count: i64) -> Schedule {
+/// The `count` days that begin `from` days from today, for the week view. With `all`, hidden classes too.
+pub fn build_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz, from: i64, count: i64) -> Schedule {
     let here = now.with_timezone(&tz);
     let today = here.date_naive();
     let first = today + Duration::days(from);
@@ -274,7 +278,7 @@ pub fn build_schedule(sources: &[Source], now: DateTime<Utc>, tz: Tz, from: i64,
     let mut later: Option<NaiveDate> = None;
 
     for source in sources {
-        for o in source.occurrences.iter().filter(|o| !source.hidden.contains(&o.title)) {
+        for o in source.occurrences.iter().filter(|o| all || !source.hidden.contains(&o.title)) {
             let (start, end) = dates(o, tz);
             if start >= after {
                 if o.cancelled {
@@ -383,7 +387,7 @@ mod tests {
             timed("Now", "2026-12-15 11:00", "2026-12-15 13:00"),
             timed("Later", "2026-12-18 09:00", "2026-12-18 10:00"),
         ];
-        let days = build_days(&[source("1", true, "", occs.clone())], false, now, tz, 5);
+        let days = build_days(&[source("1", true, "", occs.clone())], false, false, now, tz, 5);
         assert_eq!(days.len(), 2);
         assert_eq!(days[0].heading, "Today · 15.12.2026");
         assert_eq!(days[0].items.len(), 1);
@@ -391,7 +395,7 @@ mod tests {
         assert_eq!(days[1].label, "Friday");
         assert_eq!(next_item(&days).unwrap().title, "Now");
         let hidden: BTreeSet<String> = ["Now".to_string()].into();
-        let days = build_days(&[Source { hidden, ..source("1", true, "", occs) }], false, now, tz, 1);
+        let days = build_days(&[Source { hidden, ..source("1", true, "", occs) }], false, false, now, tz, 1);
         assert_eq!(days.len(), 1);
         assert_eq!(days[0].items[0].title, "Later");
     }
@@ -406,7 +410,7 @@ mod tests {
             timed("Week", "2026-12-25 08:00", "2026-12-25 10:00"),
             timed("Far", "2027-01-15 10:15", "2027-01-15 12:00"),
         ];
-        let days = build_days(&[source("1", true, "", occs)], false, now, tz, 5);
+        let days = build_days(&[source("1", true, "", occs)], false, false, now, tz, 5);
         assert_eq!((days[0].far, days[0].heading.as_str()), (false, "Thursday · 24.12.2026"));
         assert_eq!((days[1].far, days[1].heading.as_str()), (true, "Friday · 25.12.2026 · in 7 days"));
         assert_eq!((days[2].days_away, days[2].heading.as_str()), (28, "Friday · 15.01.2027 · in 28 days"));
@@ -423,7 +427,7 @@ mod tests {
         // Hiding a course hides it only in its own calendar.
         mine.hidden = ["Physics".to_string()].into();
         let sources = [mine, partner];
-        let days = build_days(&sources, false, now, tz, 5);
+        let days = build_days(&sources, false, false, now, tz, 5);
         let seen: Vec<_> = days.iter().flat_map(|d| &d.items).map(|i| (i.title.as_str(), i.mine, i.colours.join("+"), i.calendars.len())).collect();
         assert_eq!(seen, [
             ("Chemistry", false, "violet".to_string(), 1),
@@ -433,7 +437,7 @@ mod tests {
             ("Chemistry", true, String::new(), 1),
         ]);
         assert_eq!(next_item(&days).unwrap().start, "08:00");
-        let own = build_days(&sources, true, now, tz, 5);
+        let own = build_days(&sources, true, false, now, tz, 5);
         assert_eq!(own.iter().map(|d| (d.label.as_str(), d.items.len())).collect::<Vec<_>>(), [("Tomorrow", 2), ("Friday", 1)]);
         let list: Vec<_> = courses(&sources, now, tz).into_iter().map(|c| (c.calendar, c.title, c.sessions)).collect();
         assert_eq!(list.len(), 5);
@@ -459,7 +463,7 @@ mod tests {
             fair,
         ];
         let sources = [Source { hidden: ["Hidden".to_string()].into(), ..source("1", true, "", occs) }];
-        let s = build_schedule(&sources, now, tz, 0, 7);
+        let s = build_schedule(&sources, false, now, tz, 0, 7);
         assert_eq!((s.today.as_str(), s.from, s.now_min), ("2026-12-16", 0, 750));
         assert_eq!(s.days.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(), ["Today", "Tomorrow", "Friday", "Saturday", "Sunday", "Monday", "Tuesday"]);
         assert_eq!(s.days.iter().map(|d| d.weekend).collect::<Vec<_>>(), [false, false, false, true, true, false, false]);
@@ -477,7 +481,14 @@ mod tests {
         let later = s.later.unwrap(); // neither the hidden one nor the cancelled one
         assert_eq!((later.date.as_str(), later.weekday.as_str(), later.days_away), ("2027-01-15", "Friday", 30));
 
-        let s = build_schedule(&sources, now, tz, 30, 1);
+        // When hidden ones are asked for, they are there and say so. The user's own agenda never has them.
+        let all = build_schedule(&sources, true, now, tz, 7, 7);
+        assert_eq!(seen(&all)[0], [t("Hidden", 480, 600)]);
+        assert!(all.days[0].items[0].item.hidden);
+        let days = |all| build_days(&sources, false, all, now, tz, 9).iter().flat_map(|d| &d.items).filter(|i| i.hidden).count();
+        assert_eq!((days(false), days(true)), (0, 1));
+
+        let s = build_schedule(&sources, false, now, tz, 30, 1);
         assert_eq!((s.days.len(), s.days[0].date.as_str(), s.days[0].items.len(), s.later.is_none()), (1, "2027-01-15", 1, true));
         assert_eq!(serde_json::to_value(&s).unwrap()["days"][0]["items"][0]["title"], "Far");
     }

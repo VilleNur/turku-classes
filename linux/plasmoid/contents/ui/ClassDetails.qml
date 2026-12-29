@@ -14,7 +14,7 @@ ColumnLayout {
     property real zoom: 1
     signal closed()
     signal markAsked(bool on)
-    signal hideAsked()
+    signal hideAsked(bool on)
 
     readonly property var facts: {
         if (!item)
@@ -97,9 +97,9 @@ ColumnLayout {
             onClicked: details.markAsked(!details.item.important)
         }
         PlasmaComponents3.Button {
-            icon.name: "view-hidden-symbolic"
-            text: i18n("Hide this course")
-            onClicked: details.hideAsked()
+            icon.name: details.item && details.item.hidden ? "view-visible-symbolic" : "view-hidden-symbolic"
+            text: details.item && details.item.hidden ? i18n("Show this course again") : i18n("Hide this course")
+            onClicked: details.hideAsked(!details.item.hidden)
         }
     }
 }

@@ -24,6 +24,10 @@ PlasmoidItem {
     readonly property bool weekView: cfg.view === "week" || (cfg.view === "" && !onDesktop)
     property var schedule: null
     property int weekOffset: 0
+    // The classes of hidden courses too, to bring one back. Never for the countdown and reminders.
+    property bool showHidden: false
+    onShowHiddenChanged: poll(true)
+    readonly property bool hasHidden: agenda !== null && (agenda.courses || []).some(c => c.hidden)
     readonly property real nowMinute: schedule && agenda ? schedule.now_min + (nowTs - agenda.now) / 60 : 0
 
     function showWeek(offset) {
@@ -193,6 +197,8 @@ PlasmoidItem {
 
     function agendaArgs(offline) {
         const a = ["agenda", "--json", "--days", "5", "--schedule", String(cfg.weekDays), "--from", String(weekOffset)];
+        if (showHidden)
+            a.push("--hidden");
         if (cfg.timezone && cfg.timezone.trim() !== "")
             a.push("--tz", cfg.timezone.trim());
         if (cfg.notifyEnabled && !offline)
@@ -206,9 +212,11 @@ PlasmoidItem {
 
     function poll(offline) {
         running += 1;
-        const offset = weekOffset;
+        const offset = weekOffset, hidden = showHidden;
         exec.run(agendaArgs(offline), (code, out, err) => {
             running -= 1;
+            if (hidden !== showHidden)
+                return;   // the button was pressed meanwhile, so another answer is coming
             const r = Tools.parse(code, out, err);
             if (r.error) {
                 errorText = r.error;
@@ -285,8 +293,10 @@ PlasmoidItem {
     }
 
     onExpandedChanged: {
-        if (!root.expanded)
+        if (!root.expanded) {
             root.weekOffset = 0;
+            root.showHidden = false;
+        }
         root.poll(true);
     }
 

@@ -58,6 +58,8 @@ ColumnLayout {
                 say(i18n("Hidden: %1", course.title), { title: course.title, ids: course.all || course.ids });
             } else {
                 message = "";
+                if (openItem && openItem.title === course.title)
+                    openItem = Object.assign({}, openItem, { hidden: false });
             }
         });
     }
@@ -141,6 +143,20 @@ ColumnLayout {
             }
         }
 
+        // Only there when something is hidden.
+        PlasmaComponents3.ToolButton {
+            Layout.alignment: Qt.AlignTop
+            visible: full.ready && (root.hasHidden || root.showHidden)
+            icon.name: root.showHidden ? "view-visible-symbolic" : "view-hidden-symbolic"
+            checkable: true
+            checked: root.showHidden
+            onToggled: root.showHidden = checked
+            display: QQC2.AbstractButton.IconOnly
+            text: i18n("Show hidden courses")
+            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.visible: hovered
+            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
             visible: full.ready
@@ -228,7 +244,7 @@ ColumnLayout {
             zoom: full.zoom
             onClosed: full.openItem = null
             onMarkAsked: on => full.mark(item, on)
-            onHideAsked: full.setHidden({ title: item.title, ids: item.calendar_ids }, true)
+            onHideAsked: on => full.setHidden({ title: item.title, ids: item.calendar_ids }, on)
         }
 
         PlasmaComponents3.ScrollView {

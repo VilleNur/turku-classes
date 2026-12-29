@@ -22,12 +22,12 @@ Item {
     readonly property bool roomShown: root.cfg.showRooms && item.room !== "" && (showTime || lines > 1)
 
     implicitHeight: texts.implicitHeight + Kirigami.Units.smallSpacing
-    opacity: finished ? 0.45 : item.mine ? 1 : 0.65
+    opacity: item.hidden ? 0.4 : finished ? 0.45 : item.mine ? 1 : 0.65
     clip: true
 
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: [item.important ? i18n("Important") : "", item.title, time, item.room, item.change || ""].filter(s => s !== "").join(", ")
+    Accessible.name: [item.hidden ? i18n("Hidden") : "", item.important ? i18n("Important") : "", item.title, time, item.room, item.change || ""].filter(s => s !== "").join(", ")
     Accessible.onPressAction: opened()
     Keys.onReturnPressed: opened()
     Keys.onEnterPressed: opened()
@@ -96,6 +96,9 @@ Item {
         }
     }
 
+    HiddenIcon {
+        visible: block.item.hidden
+    }
     ChangeDot {
         visible: (block.item.change || "") !== ""
     }
@@ -109,7 +112,7 @@ Item {
     }
     PlasmaComponents3.ToolTip {
         visible: hover.hovered
-        text: [block.item.title + (block.item.cancelled ? "  " + i18n("(cancelled)") : ""), block.time, block.item.room, block.item.change || ""].filter(s => s !== "").join("\n")
+        text: [block.item.title + (block.item.cancelled ? "  " + i18n("(cancelled)") : "") + (block.item.hidden ? "  " + i18n("(hidden)") : ""), block.time, block.item.room, block.item.change || ""].filter(s => s !== "").join("\n")
         textFormat: Text.PlainText   // names come from outside
         delay: Kirigami.Units.toolTipDelay
     }

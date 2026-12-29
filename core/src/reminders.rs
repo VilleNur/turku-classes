@@ -93,7 +93,7 @@ mod tests {
         let shown = |sources: &[agenda::Source], before: i64, lead| {
             let now = DateTime::from_timestamp(t - before * 60, 0).unwrap();
             let got = RefCell::new(Vec::new());
-            notify_due(&p, &agenda::build_days(sources, true, now, chrono_tz::Tz::UTC, 5), now, lead, |s, _| { got.borrow_mut().push(s.to_string()); true });
+            notify_due(&p, &agenda::build_days(sources, true, false, now, chrono_tz::Tz::UTC, 5), now, lead, |s, _| { got.borrow_mut().push(s.to_string()); true });
             got.into_inner()
         };
         let all = [
@@ -110,7 +110,7 @@ mod tests {
         assert!(shown(&[source("1", true, "", vec![class("B", t, false)])], -5, 15).is_empty());
         // A failed one is tried again.
         let now = DateTime::from_timestamp(t - 60, 0).unwrap();
-        let days = agenda::build_days(&[source("1", true, "", vec![class("C", t, false)])], true, now, chrono_tz::Tz::UTC, 5);
+        let days = agenda::build_days(&[source("1", true, "", vec![class("C", t, false)])], true, false, now, chrono_tz::Tz::UTC, 5);
         notify_due(&p, &days, now, 15, |_, _| false);
         let tried = RefCell::new(0);
         notify_due(&p, &days, now, 15, |_, _| { *tried.borrow_mut() += 1; true });

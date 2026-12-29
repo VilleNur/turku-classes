@@ -21,7 +21,7 @@ Item {
 
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: [item.important ? i18n("Important") : "", item.title, item.start, item.room, item.change || ""].filter(s => s !== "").join(", ")
+    Accessible.name: [item.hidden ? i18n("Hidden") : "", item.important ? i18n("Important") : "", item.title, item.start, item.room, item.change || ""].filter(s => s !== "").join(", ")
     Accessible.onPressAction: opened()
     Keys.onReturnPressed: opened()
     Keys.onEnterPressed: opened()
@@ -70,7 +70,7 @@ Item {
 
     RowLayout {
         id: content
-        opacity: row.item.mine ? 1 : 0.65
+        opacity: row.item.hidden ? 0.4 : row.item.mine ? 1 : 0.65
         anchors.left: parent.left
         anchors.leftMargin: root.showBars ? bar.width + Kirigami.Units.largeSpacing : 0
         anchors.right: parent.right
@@ -131,6 +131,10 @@ Item {
         }
     }
 
+    HiddenIcon {
+        visible: row.item.hidden
+        opacity: 0.6
+    }
     ChangeDot {
         visible: (row.item.change || "") !== ""
     }

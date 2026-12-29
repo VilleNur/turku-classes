@@ -63,6 +63,7 @@ Options:
   --days <1-5>          How many teaching days to show (default: 2 in the terminal, 5 in JSON)
   --schedule <1-7>      With agenda --json: also every day of a week view, empty ones too
   --from <DAYS>         With --schedule: how many days from today it begins (default: 0)
+  --hidden              With agenda --json: the classes of hidden courses too, marked as hidden
   --tz <ZONE>           Time zone such as Europe/Helsinki (default: settings, then system)
   --offline             Use the saved timetable; do not download
   --notify <MINUTES>    With agenda: send a desktop notification this long before each class
@@ -95,6 +96,7 @@ struct Opts {
     days: Option<usize>,
     schedule: Option<i64>,
     from: i64,
+    hidden: bool,
     at: Option<i64>,
     tz: Option<String>,
     offline: bool,
@@ -132,6 +134,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Opts, String> {
             "-V" | "--version" => o.cmd = "version".into(),
             "--json" => o.json = true,
             "--offline" => o.offline = true,
+            "--hidden" => o.hidden = true,
             "--notify-changes" => o.notify_changes = true,
             "--take" => o.take = true,
             "--days" => {
@@ -499,9 +502,9 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
     }
     let added_json: Vec<_> = added_list.iter().map(|a| added_summary(a, now.timestamp())).collect();
     let max_days = o.days.unwrap_or(if o.json || o.cmd == "next" { agenda::MAX_DAYS } else { 2 });
-    let days = agenda::build_days(&sources, false, now, tz, max_days);
+    let days = agenda::build_days(&sources, false, o.hidden, now, tz, max_days);
     // Apart, because days with only other people's classes would push them out of `days`.
-    let mine_days = agenda::build_days(&sources, true, now, tz, agenda::MAX_DAYS);
+    let mine_days = agenda::build_days(&sources, true, false, now, tz, agenda::MAX_DAYS);
 
     if let Some(min) = o.notify {
         reminders::notify_due(p, &mine_days, now, min, |summary, body| reminders::desktop_notification("--category=reminder", summary, body));
@@ -529,7 +532,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
                 "has_courses": !added_list.is_empty(),
                 "courses": course_list,
                 "added": added_json,
-                "schedule": o.schedule.map(|n| agenda::build_schedule(&sources, now, tz, o.from, n)),
+                "schedule": o.schedule.map(|n| agenda::build_schedule(&sources, o.hidden, now, tz, o.from, n)),
             }),
         };
         println!("{out}");
