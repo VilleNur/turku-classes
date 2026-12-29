@@ -2,6 +2,7 @@
 //!
 //! ~/.config/todayclasses/config.toml   calendar links (mode 0600), optional time zone
 //! ~/.local/share/todayclasses/hidden.json   hidden course titles of each calendar
+//! ~/.local/share/todayclasses/important.json   classes marked as important
 //! ~/.cache/todayclasses/calendar.json   expanded sessions + refresh status of each calendar
 //! ~/.cache/todayclasses/changes.json    what changed in the last week
 //!
@@ -11,6 +12,7 @@ use crate::added;
 use crate::calendars::{self, Calendar, Look};
 use crate::changes::{self, Change};
 use crate::ics::{self, Expanded, Occurrence, Problem, Span};
+use crate::important;
 use crate::reminders;
 use chrono::{Duration, Utc};
 use chrono_tz::Tz;
@@ -66,7 +68,7 @@ impl Paths {
         };
         for (dir, files) in [
             (&self.config, &["config.toml"][..]),
-            (&self.data, &["hidden.json", "added.json"]),
+            (&self.data, &["hidden.json", "added.json", "important.json"]),
             (&self.cache, &["calendar.json", "changes.json", "notified.json", "refresh.lock", "changes.lock", "notify.lock", "added.lock", "links.lock", "config.lock"]),
         ] {
             if dir.ends_with("todayclasses") {
@@ -245,6 +247,7 @@ pub fn forget(p: &Paths, id: &str) -> Result<(), String> {
     // Changes saved before version 3.1 don't say their calendar.
     changes::keep_only(p, |c| if c.calendar.is_empty() { all.contains(&c.course) } else { c.calendar != id || own.iter().any(|o| o.title == c.course) });
     reminders::forget(p, &all);
+    important::keep_only(p, &all);
     Ok(())
 }
 
@@ -543,17 +546,20 @@ pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, force: bool) -> Vec<Cache> {
                 let hidden = hidden.get(&c.id).unwrap_or(&none);
                 s.spawn(move || {
                     let changed = update(cache, &c.url, tz, force, hidden);
-                    changed.into_iter().filter(|_| c.mine).map(|x| Change { calendar: c.id.clone(), ..x }).collect::<Vec<_>>()
+                    changed.into_iter().map(|x| Change { calendar: c.id.clone(), ..x }).collect::<Vec<_>>()
                 })
             })
             .collect();
         running.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
+    let all_changed = changed.clone();
+    changed.retain(|x| cfg.calendars.iter().any(|c| c.mine && c.id == x.calendar));
     // The settings may have changed meanwhile: what was removed isn't saved again.
     let mut saved = Saved::load(p);
     caches.iter().for_each(|c| saved.put(c.clone()));
     if let Ok(now) = Config::load(p) {
         saved.keep_only(&now);
+        // Marks can be on others' classes too, but only the user's own are announced.
         let same = |id: &str| now.calendars.iter().find(|c| c.id == id).is_some_and(|c| c.mine && cfg.calendars.iter().any(|x| x.id == id && x.url == c.url));
         changed.retain(|c| same(&c.calendar));
     }
@@ -561,6 +567,7 @@ pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, force: bool) -> Vec<Cache> {
         // Keep the downloaded timetables for this run even if they cannot be saved.
         caches.iter_mut().for_each(|c| c.status.last_error = Some(e.clone()));
     } else {
+        important::follow(p, &all_changed);
         changes::record(p, changed, now);
     }
     caches

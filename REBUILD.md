@@ -40,6 +40,9 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | A free weekend is a thin line, and a weekend day with a class is always a whole day (3.2) | Asked for. Hiding must never hide a class |
 | Columns only when each day gets about 70 px, otherwise rows (3.2) | The tray's pop-up is 432 px wide for every tray icon, and columns must fit there with a free weekend |
 | The program gives the days of the week view, with minutes from midnight (3.2) | The time zone can be another than the computer's, so the widget must not work out days or times itself |
+| Important classes are marked by hand, one class at a time (3.2) | Asked for. Finding exams by words like "exam" would miss some. The mark is kept by course and start, and moves along when a change is found, because calendars don't have reliable ids |
+| A changed class has a dot, and what changed is in its details (3.2) | A new course gets no dots: all of its classes would have one |
+| "Hide this course" asks nothing, but has Undo (3.2) | Quicker than a question, and Settings > Courses brings it back later too |
 | One version number in `core/Cargo.toml` for the program, the widget and the phone app (3.0) | A release is one thing to number. The key has its own |
 | Course links use the study guides' public JSON interface | Exact start, end and room, instead of reading web page text |
 | Linked courses are checked again twice a day | Moved sessions update by themselves; the Windows version couldn't |

@@ -21,7 +21,7 @@ Item {
 
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: [item.title, item.start, item.room].filter(s => s !== "").join(", ")
+    Accessible.name: [item.important ? i18n("Important") : "", item.title, item.start, item.room, item.change || ""].filter(s => s !== "").join(", ")
     Accessible.onPressAction: opened()
     Keys.onReturnPressed: opened()
     Keys.onEnterPressed: opened()
@@ -94,13 +94,14 @@ Item {
 
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
-                text: row.item.title
+                text: (row.item.important ? "★ " : "") + row.item.title
                     + (row.item.cancelled ? "  " + i18n("(cancelled)") : "")
                     + (root.cfg.showRooms && !root.cfg.roomOwnLine && row.item.room ? "  ·  " + row.item.room : "")
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 font.pointSize: Kirigami.Theme.defaultFont.pointSize * row.zoom
                 font.strikeout: row.item.cancelled
+                font.bold: row.item.important
                 color: row.item.cancelled ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
             }
             PlasmaComponents3.Label {
@@ -130,6 +131,10 @@ Item {
         }
     }
 
+    ChangeDot {
+        visible: (row.item.change || "") !== ""
+    }
+
     HoverHandler {
         id: hover
         cursorShape: Qt.PointingHandCursor
@@ -142,7 +147,8 @@ Item {
         text: [
             root.severalCalendars ? row.item.calendars.join(" + ") : "",
             row.item.location !== row.item.room ? row.item.location : "",
-            row.item.description
+            row.item.description,
+            row.item.change || ""
         ].filter(s => s !== "").join("\n")
         textFormat: Text.PlainText
         delay: Kirigami.Units.toolTipDelay

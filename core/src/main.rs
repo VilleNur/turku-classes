@@ -3,6 +3,7 @@ mod agenda;
 mod calendars;
 mod changes;
 mod ics;
+mod important;
 mod reminders;
 mod rooms;
 mod store;
@@ -31,6 +32,8 @@ Commands:
   courses               List courses; hidden ones are marked
   hide <TITLE>          Hide a course (with --calendar ID only in that calendar)
   show <TITLE>          Show a hidden course again
+  mark <TITLE>          Mark a class as important; --at says when it begins
+  unmark <TITLE>        Remove the mark
   changes               What changed in the timetable during the last week
   export                Print a code with your hidden and added courses (never the link)
   import                Read such a code from stdin (or --text) on another device
@@ -64,6 +67,7 @@ Options:
   --offline             Use the saved timetable; do not download
   --notify <MINUTES>    With agenda: send a desktop notification this long before each class
   --notify-changes      With agenda: send a desktop notification when the timetable changed
+  --at <SECONDS>        With mark and unmark: the start of the class (start_ts in the JSON)
   --take                With changes: only those not announced yet, and mark them announced
   --offering <CODE>     With add-link: which offering (code or id from offerings)
   --name <NAME>         With add-link: title to show instead of the course name;
@@ -91,6 +95,7 @@ struct Opts {
     days: Option<usize>,
     schedule: Option<i64>,
     from: i64,
+    at: Option<i64>,
     tz: Option<String>,
     offline: bool,
     notify: Option<i64>,
@@ -142,6 +147,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Opts, String> {
                 let v = val("--from")?;
                 o.from = v.parse::<i64>().map_err(|_| format!("--from expects a number of days, got {v}"))?.clamp(0, agenda::MAX_FROM);
             }
+            "--at" => o.at = Some(val("--at")?.parse().map_err(|_| "--at expects the start in seconds")?),
             "--tz" => o.tz = Some(val("--tz")?),
             "--offering" => o.offering = Some(val("--offering")?),
             "--name" => o.name = Some(val("--name")?),
@@ -243,6 +249,14 @@ fn run(o: &Opts) -> Result<(), String> {
                 changes::keep_only(&p, |c| c.course != title || !ids.contains(&c.calendar));
             }
             if o.json { println!("{}", json!({ "ok": true })) } else { println!("{} {title}", if o.cmd == "hide" { "Hidden:" } else { "Shown:" }) }
+        }
+        "mark" | "unmark" => {
+            let title = o.args.join(" ");
+            let (false, Some(start)) = (title.trim().is_empty(), o.at) else {
+                return Err(format!("usage: todayclasses {} <TITLE> --at <SECONDS>", o.cmd));
+            };
+            important::set(&p, &title, start, o.cmd == "mark", Utc::now().timestamp())?;
+            if o.json { println!("{}", json!({ "ok": true })) } else { println!("{} {title}", if o.cmd == "mark" { "Marked as important:" } else { "Mark removed:" }) }
         }
         "set-url" => cmd_set_url(o, &p)?,
         "add-calendar" => {
@@ -455,7 +469,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
         .calendars
         .iter()
         .zip(caches)
-        .map(|(c, k)| agenda::Source { id: c.id.clone(), name: c.name.clone(), colour: c.colour.clone(), mine: c.mine, hidden: hidden.remove(&c.id).unwrap_or_default(), occurrences: k.occurrences })
+        .map(|(c, k)| agenda::Source { id: c.id.clone(), name: c.name.clone(), colour: c.colour.clone(), mine: c.mine, hidden: hidden.remove(&c.id).unwrap_or_default(), occurrences: k.occurrences, ..Default::default() })
         .collect();
     sources.push(agenda::Source {
         id: calendars::ADDED.into(),
@@ -464,7 +478,18 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
         mine: cfg.added.mine,
         hidden: hidden.remove(calendars::ADDED).unwrap_or_default(),
         occurrences: added::occurrences(&added_list),
+        ..Default::default()
     });
+    let marks = std::rc::Rc::new(important::load(p));
+    for s in &mut sources {
+        s.important = marks.clone();
+    }
+    // The newest text of each class.
+    for c in changes::recent(p, now.timestamp()) {
+        if let Some(s) = sources.iter_mut().find(|s| s.id == c.calendar) {
+            s.changes.extend(c.classes.into_iter().map(|x| ((c.course.clone(), x.start), x.line)));
+        }
+    }
     let mut course_list = agenda::courses(&sources, now, tz);
     for c in course_list.iter_mut().filter(|c| c.calendar == calendars::ADDED) {
         if let Some(a) = added_list.iter().find(|a| a.title == c.title) {
@@ -765,6 +790,7 @@ fn cmd_remove(o: &Opts, p: &Paths) -> Result<(), String> {
     }
     let left: std::collections::BTreeSet<String> = added::load(p).into_iter().map(|c| c.title).collect();
     changes::keep_only(p, |c| c.calendar != calendars::ADDED || left.contains(&c.course));
+    important::keep_only(p, &store::titles(p));
     if o.json { println!("{}", json!({ "ok": true, "removed": removed })) } else { println!("Removed {key}.") }
     Ok(())
 }
@@ -851,6 +877,9 @@ fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz) {
         }
         Ok(())
     });
+    if saved.is_ok() {
+        important::follow(p, &changed);
+    }
     if saved.is_ok() && cfg.added.mine {
         changes::record(p, changed, now);
     }

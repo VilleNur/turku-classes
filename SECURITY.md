@@ -20,7 +20,7 @@ one useless.
 | | Linux | Android |
 |---|---|---|
 | Calendar links, names and colours | `~/.config/todayclasses/` | In the app's own storage |
-| Hidden and added courses | `~/.local/share/todayclasses/` | The same |
+| Hidden and added courses, classes marked as important | `~/.local/share/todayclasses/` | The same |
 | Downloaded timetables, recent changes, reminders already sent | `~/.cache/todayclasses/` | The same |
 
 - **Protection:** on Linux only your own user can open the files. On Android other apps can't, and the app is left out of

@@ -28,9 +28,53 @@ ColumnLayout {
         openDay = day;
         openItem = item;
     }
+
+    // What was just done, and the hidden course that can be brought back: { title, ids }
+    property string message: ""
+    property var hiddenCourse: null
+    function say(text, course) {
+        message = text;
+        hiddenCourse = course;
+        messageTime.restart();
+    }
+    function mark(item, on) {
+        root.act([on ? "mark" : "unmark", "--at", String(item.start_ts), "--json", "--", item.title], error => {
+            if (error)
+                say(error, null);
+            else if (openItem && openItem.title === item.title && openItem.start_ts === item.start_ts)
+                openItem = Object.assign({}, openItem, { important: on });
+        });
+    }
+    // The course in each calendar that the class is in.
+    function setHidden(course, hide) {
+        const [id, ...rest] = course.ids;
+        root.act([hide ? "hide" : "show", "--calendar", id, "--json", "--", course.title], error => {
+            if (error) {
+                say(error, null);
+            } else if (rest.length > 0) {
+                setHidden({ title: course.title, ids: rest, all: course.all || course.ids }, hide);
+            } else if (hide) {
+                openItem = null;
+                say(i18n("Hidden: %1", course.title), { title: course.title, ids: course.all || course.ids });
+            } else {
+                message = "";
+            }
+        });
+    }
+    Timer {
+        id: messageTime
+        interval: 20 * 1000
+        onTriggered: full.message = ""
+    }
+
     Connections {
         target: root
-        function onExpandedChanged() { if (!root.expanded) full.openItem = null; }
+        function onExpandedChanged() {
+            if (!root.expanded) {
+                full.openItem = null;
+                full.message = "";
+            }
+        }
         function onWeekViewChanged() { full.openItem = null; }
     }
 
@@ -183,6 +227,8 @@ ColumnLayout {
             day: full.openDay
             zoom: full.zoom
             onClosed: full.openItem = null
+            onMarkAsked: on => full.mark(item, on)
+            onHideAsked: full.setHidden({ title: item.title, ids: item.calendar_ids }, true)
         }
 
         PlasmaComponents3.ScrollView {
@@ -233,6 +279,25 @@ ColumnLayout {
                     }
                 }
             }
+        }
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        visible: full.message !== ""
+        PlasmaComponents3.Label {
+            Layout.fillWidth: true
+            text: full.message
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+        }
+        PlasmaComponents3.Button {
+            visible: full.hiddenCourse !== null
+            icon.name: "edit-undo-symbolic"
+            text: i18n("Undo")
+            onClicked: full.setHidden(full.hiddenCourse, false)
         }
     }
 }

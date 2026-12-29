@@ -27,7 +27,7 @@ Item {
 
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: [item.title, time, item.room].filter(s => s !== "").join(", ")
+    Accessible.name: [item.important ? i18n("Important") : "", item.title, time, item.room, item.change || ""].filter(s => s !== "").join(", ")
     Accessible.onPressAction: opened()
     Keys.onReturnPressed: opened()
     Keys.onEnterPressed: opened()
@@ -40,8 +40,8 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: root.tint(block.colour, hover.hovered || block.activeFocus ? 0.32 : block.ongoing ? 0.28 : 0.15)
-        border.width: block.ongoing || block.activeFocus ? 1 : 0
+        color: root.tint(block.colour, hover.hovered || block.activeFocus ? 0.32 : block.ongoing || block.item.important ? 0.28 : 0.15)
+        border.width: block.item.important ? 2 : block.ongoing || block.activeFocus ? 1 : 0
         border.color: block.colour
     }
     Column {
@@ -69,7 +69,7 @@ Item {
 
         PlasmaComponents3.Label {
             width: parent.width
-            text: block.item.title
+            text: (block.item.important ? "★ " : "") + block.item.title
             textFormat: Text.PlainText
             font.pointSize: metrics.font.pointSize
             font.bold: true
@@ -96,6 +96,10 @@ Item {
         }
     }
 
+    ChangeDot {
+        visible: (block.item.change || "") !== ""
+    }
+
     HoverHandler {
         id: hover
         cursorShape: Qt.PointingHandCursor
@@ -105,7 +109,7 @@ Item {
     }
     PlasmaComponents3.ToolTip {
         visible: hover.hovered
-        text: [block.item.title + (block.item.cancelled ? "  " + i18n("(cancelled)") : ""), block.time, block.item.room].filter(s => s !== "").join("\n")
+        text: [block.item.title + (block.item.cancelled ? "  " + i18n("(cancelled)") : ""), block.time, block.item.room, block.item.change || ""].filter(s => s !== "").join("\n")
         textFormat: Text.PlainText   // names come from outside
         delay: Kirigami.Units.toolTipDelay
     }

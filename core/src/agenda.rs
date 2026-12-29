@@ -6,7 +6,9 @@ use chrono_tz::Tz;
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
+use crate::important::{Mark, Marks};
 use crate::rooms;
 
 pub const MAX_DAYS: usize = 5;
@@ -27,6 +29,9 @@ pub struct Source {
     pub mine: bool,
     pub hidden: BTreeSet<String>,
     pub occurrences: Vec<Occurrence>,
+    /// What changed lately, by course and start.
+    pub changes: HashMap<(String, i64), String>,
+    pub important: Rc<Marks>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -49,6 +54,12 @@ pub struct Item {
     /// Names of the calendars it is in, and those of their colours that are set.
     pub calendars: Vec<String>,
     pub colours: Vec<String>,
+    pub calendar_ids: Vec<String>,
+    /// What changed about it in the last week: "Moved: …"
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub change: String,
+    /// Marked by the user.
+    pub important: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -141,6 +152,10 @@ fn put(day: &mut Vec<Item>, item: Item) {
             i.mine |= item.mine;
             i.calendars.extend(item.calendars);
             i.colours.extend(item.colours);
+            i.calendar_ids.extend(item.calendar_ids);
+            if i.change.is_empty() {
+                i.change = item.change;
+            }
         }
         None => day.push(item),
     }
@@ -164,6 +179,9 @@ fn item_of(source: &Source, o: &Occurrence, now_ts: i64, tz: Tz) -> Item {
         mine: source.mine,
         calendars: vec![source.name.clone()],
         colours: Some(source.colour.clone()).filter(|c| !c.is_empty()).into_iter().collect(),
+        calendar_ids: vec![source.id.clone()],
+        change: source.changes.get(&(o.title.clone(), s)).cloned().unwrap_or_default(),
+        important: source.important.contains(&Mark { title: o.title.clone(), start: s }),
     }
 }
 
@@ -353,7 +371,7 @@ mod tests {
     }
 
     fn source(id: &str, mine: bool, colour: &str, occurrences: Vec<Occurrence>) -> Source {
-        Source { id: id.into(), name: format!("Calendar {id}"), colour: colour.into(), mine, hidden: BTreeSet::new(), occurrences }
+        Source { id: id.into(), name: format!("Calendar {id}"), colour: colour.into(), mine, occurrences, ..Source::default() }
     }
 
     #[test]

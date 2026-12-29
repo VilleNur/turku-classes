@@ -14,7 +14,7 @@ Everything else in this repository only shows its answers:
 `linux/install.sh` and `android/build.sh` build it. They read its `--json` output, so after changing that or the names of
 its files, check all three. `todayclasses help` lists the commands. In that output, `days` has every
 calendar's classes and `mine_days` only the user's own; the countdown, the reminders and the Stream Deck key use the second.
-`schedule` is there only with `--schedule`: every day of the week view, also empty ones and finished classes.
+`schedule` is there only with `--schedule`: every day of the week view, also empty ones and finished classes. A class has `change` if it changed in the last week, and `important` if the user marked it.
 
 ## Development
 

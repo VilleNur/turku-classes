@@ -13,11 +13,14 @@ ColumnLayout {
     property var day: null
     property real zoom: 1
     signal closed()
+    signal markAsked(bool on)
+    signal hideAsked()
 
     readonly property var facts: {
         if (!item)
             return [];
         const list = [
+            [i18n("Changed in the last week"), item.change || ""],
             [i18n("Day"), day.label + " · " + Tools.longDate(day.date)],
             [i18n("Time"), item.all_day ? i18n("All day") : item.start + "–" + item.end],
             [i18n("Room"), item.room],
@@ -53,7 +56,7 @@ ColumnLayout {
 
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
-                text: details.item ? details.item.title + (details.item.cancelled ? "  " + i18n("(cancelled)") : "") : ""
+                text: details.item ? (details.item.important ? "★ " : "") + details.item.title + (details.item.cancelled ? "  " + i18n("(cancelled)") : "") : ""
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 font.bold: true
@@ -81,6 +84,22 @@ ColumnLayout {
                     }
                 }
             }
+        }
+    }
+
+    // Below each other when there is no room side by side.
+    Flow {
+        Layout.fillWidth: true
+        spacing: Kirigami.Units.smallSpacing
+        PlasmaComponents3.Button {
+            icon.name: details.item && details.item.important ? "starred-symbolic" : "non-starred-symbolic"
+            text: details.item && details.item.important ? i18n("Not important any more") : i18n("Mark as important")
+            onClicked: details.markAsked(!details.item.important)
+        }
+        PlasmaComponents3.Button {
+            icon.name: "view-hidden-symbolic"
+            text: i18n("Hide this course")
+            onClicked: details.hideAsked()
         }
     }
 }

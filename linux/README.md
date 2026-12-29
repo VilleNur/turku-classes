@@ -37,7 +37,12 @@ link, cache and hidden-course list.
 - **Left-click** the tray icon to open the timetable. **Middle-click** refreshes it.
 - **List or week:** the button at the top changes between the next classes and a week. Each widget remembers its own choice; the
   tray begins with the week, the desktop with the list. To see both at once, add the widget to the desktop twice.
-- **Click a class** to see its room, full address and description, such as the teacher. The texts can be copied.
+- **Click a class** to see its room, full address and description, such as the teacher. The texts can be copied. From there you can also:
+  - **Mark as important,** for example an exam. It gets a ★ and stands out in the week and the list. The mark follows the class if
+    it is moved.
+  - **Hide this course,** with *Undo* for a while. Later it can be brought back in Settings > Courses.
+- **An orange dot** is on a class that was moved, added, cancelled or got another room in the last week. Its details tell what
+  changed. Only for *My classes*.
 - **Hover** over the icon to see the current or next class, its room, and the class after it.
 - **Badge** on the icon: a countdown (`25m`) once the next class is within an
   hour, and `NOW` during a class. Set under *Appearance*, only in the tray widget's settings.
@@ -121,6 +126,7 @@ todayclasses paste "Lab work" < timetable.txt      (or type the lines, then Ctrl
 todayclasses added        added courses, with their ids
 todayclasses remove <ID or NAME>
 todayclasses changes      what changed during the last week
+todayclasses mark "Exam" --at 1798960500      mark a class as important; unmark removes it (--at: its start_ts in agenda --json)
 todayclasses export       code with hidden and added courses; import reads it
 ```
 
@@ -166,6 +172,7 @@ and add your courses again.
 | --- | --- |
 | `~/.config/todayclasses/config.toml` | calendar links with their names and colours, readable only by you (mode 600); optional `timezone = "Europe/Helsinki"` |
 | `~/.local/share/todayclasses/hidden.json` | hidden course titles of each calendar (mode 600) |
+| `~/.local/share/todayclasses/important.json` | classes marked as important (mode 600) |
 | `~/.local/share/todayclasses/added.json` | linked and pasted courses (mode 600) |
 | `~/.cache/todayclasses/` | downloaded timetables, refresh status, changes of the last week, reminders already sent (mode 600) |
 

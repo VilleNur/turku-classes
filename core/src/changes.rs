@@ -29,8 +29,23 @@ pub struct Change {
     pub course: String,
     pub summary: String,
     pub lines: Vec<String>,
+    /// The classes that changed, as far as they are still in the timetable.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classes: Vec<ClassChange>,
+    /// The old name of a renamed course.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renamed_from: Option<String>,
     #[serde(default)]
     pub announced: bool,
+}
+
+/// One class that changed: when it begins now, when it did if that is something else, and what happened.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ClassChange {
+    pub start: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<i64>,
+    pub line: String,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -91,25 +106,26 @@ fn pair(old: &mut Vec<Slot>, new: &mut Vec<Slot>, same: impl Fn(&Slot, &Slot) ->
     });
 }
 
-/// What happened to one course, as (time of the class, text).
-fn course_lines(mut old: Vec<Slot>, mut new: Vec<Slot>, tz: Tz) -> Vec<String> {
+/// What happened to one course: the text about each class, and the classes that are still there.
+fn course_lines(mut old: Vec<Slot>, mut new: Vec<Slot>, tz: Tz) -> (Vec<String>, Vec<ClassChange>) {
     if old == new {
-        return Vec::new();
+        return Default::default();
     }
     if old.len().max(new.len()) > MAX_CLASSES {
-        return vec![format!("{} before, {} now", count(old.len()), count(new.len()))];
+        return (vec![format!("{} before, {} now", count(old.len()), count(new.len()))], Vec::new());
     }
-    let mut out: Vec<(i64, String)> = Vec::new();
+    // When the class begins, the text, and when it began before. None: it is gone.
+    let mut out: Vec<(i64, String, Option<i64>)> = Vec::new();
     let same_time = |a: &Slot, b: &Slot| a.start == b.start && a.end == b.end;
     pair(&mut old, &mut new, |a, b| a == b, |_, _| ());
     pair(&mut old, &mut new, |a, b| same_time(a, b) && a.cancelled == b.cancelled, |a, b| {
         if !a.cancelled {
             let name = |r: &str| if r.is_empty() { "no room".to_string() } else { r.to_string() };
-            out.push((b.start, format!("Room: {}, {} → {}", b.when(tz), name(&a.room), name(&b.room))));
+            out.push((b.start, format!("Room: {}, {} → {}", b.when(tz), name(&a.room), name(&b.room)), Some(a.start)));
         }
     });
-    pair(&mut old, &mut new, same_time, |_, b| {
-        out.push((b.start, format!("{}: {}", if b.cancelled { "Cancelled" } else { "Not cancelled after all" }, b.with_room(tz))));
+    pair(&mut old, &mut new, same_time, |a, b| {
+        out.push((b.start, format!("{}: {}", if b.cancelled { "Cancelled" } else { "Not cancelled after all" }, b.with_room(tz)), Some(a.start)));
     });
     // A cancelled class that disappears, or one that is only published as cancelled, is no news.
     old.retain(|s| !s.cancelled);
@@ -129,12 +145,13 @@ fn course_lines(mut old: Vec<Slot>, mut new: Vec<Slot>, tz: Tz) -> Vec<String> {
         let (Some(a), Some(b)) = (old[i].take(), new[j].take()) else { continue };
         let to = if a.day(tz) == b.day(tz) { b.hours(tz) } else { b.when(tz) };
         let room = if a.room == b.room || b.room.is_empty() { String::new() } else { format!(" · {}", b.room) };
-        out.push((b.start, format!("Moved: {} → {to}{room}", a.when(tz))));
+        out.push((b.start, format!("Moved: {} → {to}{room}", a.when(tz)), Some(a.start)));
     }
-    out.extend(old.iter().flatten().map(|s| (s.start, format!("Removed: {}", s.with_room(tz)))));
-    out.extend(new.iter().flatten().map(|s| (s.start, format!("New: {}", s.with_room(tz)))));
+    out.extend(old.iter().flatten().map(|s| (s.start, format!("Removed: {}", s.with_room(tz)), None)));
+    out.extend(new.iter().flatten().map(|s| (s.start, format!("New: {}", s.with_room(tz)), Some(s.start))));
     out.sort();
-    out.into_iter().map(|(_, l)| l).collect()
+    let classes = out.iter().filter_map(|(start, line, was)| was.map(|w| ClassChange { start: *start, was: Some(w).filter(|w| w != start), line: line.clone() })).collect();
+    (out.into_iter().map(|(_, l, _)| l).collect(), classes)
 }
 
 fn count(n: usize) -> String {
@@ -147,13 +164,13 @@ pub fn compare(old: &[Occurrence], new: &[Occurrence], hidden: &BTreeSet<String>
     let known: BTreeSet<&str> = old.iter().map(|o| o.title.as_str()).collect();
     let (mut a, mut b) = (upcoming(old, now, horizon, tz), upcoming(new, now, horizon, tz));
     let mut out = Vec::new();
-    let mut add = |course: &str, summary: String, mut lines: Vec<String>| {
+    let mut add = |course: &str, summary: String, mut lines: Vec<String>, classes: Vec<ClassChange>, renamed_from: Option<String>| {
         if lines.len() > MAX_LINES {
             let more = lines.len() - (MAX_LINES - 1);
             lines.truncate(MAX_LINES - 1);
             lines.push(format!("and {more} more"));
         }
-        out.push(Change { at: now, calendar: String::new(), course: course.into(), summary, lines, announced: false });
+        out.push(Change { at: now, calendar: String::new(), course: course.into(), summary, lines, classes, renamed_from, announced: false });
     };
 
     // The same class times under another name: a renamed course.
@@ -162,7 +179,7 @@ pub fn compare(old: &[Occurrence], new: &[Occurrence], hidden: &BTreeSet<String>
         let times = |v: &[Slot]| v.iter().map(|s| (s.start, s.end)).collect::<Vec<_>>();
         let to = b.iter().find(|(t, v)| !known.contains(t.as_str()) && times(v) == times(&a[&title])).map(|(t, _)| t.clone());
         if let Some(to) = to {
-            add(&to, format!("Course renamed: {to}"), vec![format!("Before: {title}")]);
+            add(&to, format!("Course renamed: {to}"), vec![format!("Before: {title}")], Vec::new(), Some(title.clone()));
             let slots = a.remove(&title).unwrap();
             a.insert(to, slots);
         }
@@ -172,13 +189,13 @@ pub fn compare(old: &[Occurrence], new: &[Occurrence], hidden: &BTreeSet<String>
     for t in titles {
         let (o, n) = (a.remove(&t).unwrap_or_default(), b.remove(&t).unwrap_or_default());
         if n.is_empty() && o.iter().any(|s| !s.cancelled) {
-            add(&t, format!("Course removed: {t}"), vec![format!("{} gone, the next was {}", count(o.len()), o[0].when(tz))]);
+            add(&t, format!("Course removed: {t}"), vec![format!("{} gone, the next was {}", count(o.len()), o[0].when(tz))], Vec::new(), None);
         } else if !known.contains(t.as_str()) && o.is_empty() && n.iter().any(|s| !s.cancelled) {
-            add(&t, format!("New course: {t}"), vec![format!("{}, the first is {}", count(n.len()), n[0].with_room(tz))]);
+            add(&t, format!("New course: {t}"), vec![format!("{}, the first is {}", count(n.len()), n[0].with_room(tz))], Vec::new(), None);
         } else {
-            let lines = course_lines(o, n, tz);
+            let (lines, classes) = course_lines(o, n, tz);
             if !lines.is_empty() {
-                add(&t, format!("Timetable changed: {t}"), lines);
+                add(&t, format!("Timetable changed: {t}"), lines, classes, None);
             }
         }
     }
@@ -301,6 +318,22 @@ mod tests {
     }
 
     #[test]
+    fn says_which_class_changed() {
+        let a = |d, r| class("Algebra", d, "10:15", "12:00", r);
+        let at = |d: &str| ts(&format!("{d} 10:15"));
+        let old = [a("2027-01-15", "R1"), a("2027-01-22", "R1"), a("2027-02-12", "R1")];
+        let new = [a("2027-01-18", "R1"), a("2027-01-22", "R2"), a("2027-03-05", "R1")];
+        let d = compare(&old, &new, &BTreeSet::new(), ts("2027-01-10 12:00"), ts("2027-06-01 00:00"), TZ);
+        let seen: Vec<_> = d[0].classes.iter().map(|c| (c.start, c.was, c.line.split(':').next().unwrap())).collect();
+        // The removed one is only in the text.
+        assert_eq!(seen, [(at("2027-01-18"), Some(at("2027-01-15")), "Moved"), (at("2027-01-22"), None, "Room"), (at("2027-03-05"), None, "New")]);
+        assert_eq!(d[0].lines.len(), 4);
+        // Saved by version 3.1.
+        let c: Change = serde_json::from_str(r#"{"at":1,"calendar":"1","course":"A","summary":"s","lines":[],"announced":true}"#).unwrap();
+        assert!(c.classes.is_empty() && c.renamed_from.is_none());
+    }
+
+    #[test]
     fn stays_quiet_when_nothing_is_news() {
         let a = |t, d| class(t, d, "10:15", "12:00", "R1");
         // Over, hidden, or only now within reach of the 200 days.
@@ -325,7 +358,7 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("todayclasses-changes-{}", std::process::id()));
         let p = Paths { config: dir.clone(), data: dir.clone(), cache: dir.clone() };
-        let c = |n: usize, at| Change { at, calendar: "1".into(), course: n.to_string(), summary: format!("New course: {n}"), lines: vec!["x".into()], announced: false };
+        let c = |n: usize, at| Change { at, calendar: "1".into(), course: n.to_string(), summary: format!("New course: {n}"), lines: vec!["x".into()], classes: Vec::new(), renamed_from: None, announced: false };
         record(&p, (0..4).map(|n| c(n, 1_000_000)).collect(), 1_000_000);
         announce(&p, 1_000_060, |_| false); // could not be shown: kept
         let mut seen = 0;

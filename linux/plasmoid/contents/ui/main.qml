@@ -226,6 +226,17 @@ PlasmoidItem {
         });
     }
 
+    // A change that the user makes to a class or course. done(error) gets "" when it worked.
+    function act(args, done) {
+        running += 1;
+        exec.run(args, (code, out, err) => {
+            running -= 1;
+            const r = Tools.parse(code, out, err);
+            done(r.error || "");
+            poll(true);
+        });
+    }
+
     function refreshNow() {
         running += 1;
         exec.run(["refresh", "--json"], () => {
