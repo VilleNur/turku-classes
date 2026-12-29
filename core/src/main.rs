@@ -521,8 +521,9 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
     }
 
     if o.json {
+        let hidden_json = agenda::hidden_list(&sources, now, tz);
         let out = match o.cmd.as_str() {
-            "courses" => json!({ "courses": course_list, "added": added_json }),
+            "courses" => json!({ "courses": course_list, "hidden": hidden_json, "added": added_json }),
             "next" => json!({ "next": agenda::next_item(&mine_days) }),
             "status" => json!({ "has_url": !cfg.calendars.is_empty(), "timezone": tz.name(), "status": status, "calendars": calendars_json, "max_calendars": calendars::MAX, "added_look": cfg.added, "has_courses": !added_list.is_empty() }),
             _ => json!({
@@ -534,7 +535,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
                 "max_calendars": calendars::MAX,
                 "added_look": cfg.added,
                 "days": days,
-                "any_hidden": agenda::any_hidden(&sources, now, tz),
+                "hidden": hidden_json,
                 "mine_days": mine_days,
                 "next": agenda::next_item(&mine_days),
                 "has_courses": !added_list.is_empty(),

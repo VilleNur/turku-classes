@@ -339,9 +339,81 @@ pub fn build_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz,
     }
 }
 
-/// Whether there is anything hidden that the user could bring back.
-pub fn any_hidden(sources: &[Source], now: DateTime<Utc>, tz: Tz) -> bool {
-    sources.iter().any(|s| s.occurrences.iter().any(|o| s.hides(o, tz) && o.bounds(tz).1 > now.timestamp()))
+/// A hidden course or a single hidden class that the user could bring back.
+#[derive(Debug, Serialize)]
+pub struct HiddenEntry {
+    pub title: String,
+    /// The whole course, and not only the class that begins at `start_ts`.
+    pub course: bool,
+    /// The calendars where the course is hidden.
+    pub calendar_ids: Vec<String>,
+    /// Classes left.
+    pub sessions: usize,
+    /// The class, or the next one of the course.
+    pub start_ts: i64,
+    pub date: String,
+    pub weekday: String,
+    pub start: String,
+    pub end: String,
+    pub all_day: bool,
+    pub room: String,
+}
+
+/// Everything hidden that is not over yet: the courses by name, then the single classes by time.
+pub fn hidden_list(sources: &[Source], now: DateTime<Utc>, tz: Tz) -> Vec<HiddenEntry> {
+    let mut courses: BTreeMap<String, HiddenEntry> = BTreeMap::new();
+    let mut classes: BTreeMap<(i64, String), HiddenEntry> = BTreeMap::new();
+    for source in sources {
+        for o in &source.occurrences {
+            let (s, e) = o.bounds(tz);
+            let (whole, single) = (source.hidden.contains(&o.title), source.hides_class(o, s));
+            if e <= now.timestamp() || !(whole || single) {
+                continue;
+            }
+            let item = item_of(source, o, now.timestamp(), tz);
+            let day = at(s, tz).date_naive();
+            let entry = |course| HiddenEntry {
+                title: o.title.clone(),
+                course,
+                calendar_ids: vec![source.id.clone()],
+                sessions: 1,
+                start_ts: s,
+                date: day.format("%Y-%m-%d").to_string(),
+                weekday: weekday(day),
+                start: item.start.clone(),
+                end: item.end.clone(),
+                all_day: item.all_day,
+                room: item.room.clone(),
+            };
+            if single {
+                classes.entry((s, o.title.clone())).or_insert_with(|| entry(false));
+            }
+            if !whole {
+                continue;
+            }
+            match courses.get_mut(&o.title) {
+                None => drop(courses.insert(o.title.clone(), entry(true))),
+                Some(c) => {
+                    let mut new = entry(true);
+                    new.calendar_ids = std::mem::take(&mut c.calendar_ids);
+                    // The same course in another calendar has the same classes, so only one calendar counts.
+                    new.sessions = c.sessions + usize::from(new.calendar_ids[0] == source.id);
+                    if !new.calendar_ids.contains(&source.id) {
+                        new.calendar_ids.push(source.id.clone());
+                    }
+                    if s < c.start_ts {
+                        *c = new;
+                    } else {
+                        (c.calendar_ids, c.sessions) = (new.calendar_ids, new.sessions);
+                    }
+                }
+            }
+        }
+    }
+    let mut out: Vec<HiddenEntry> = courses.into_values().collect();
+    out.sort_by_key(|c| c.title.to_lowercase());
+    out.extend(classes.into_values());
+    out
 }
 
 /// Every course title with unfinished sessions, hidden or not, calendar by calendar.
@@ -509,7 +581,7 @@ mod tests {
         assert!(all.days[0].items[0].item.hidden);
         let days = |all| build_days(&sources, false, all, now, tz, 9).iter().flat_map(|d| &d.items).filter(|i| i.hidden).count();
         assert_eq!((days(false), days(true)), (0, 1));
-        assert!(any_hidden(&sources, now, tz));
+        assert_eq!(hidden_list(&sources, now, tz).iter().map(|h| (h.title.as_str(), h.course)).collect::<Vec<_>>(), [("Hidden", true)]);
 
         let s = build_schedule(&sources, false, now, tz, 30, 1);
         assert_eq!((s.days.len(), s.days[0].date.as_str(), s.days[0].items.len(), s.later.is_none()), (1, "2027-01-15", 1, true));
@@ -523,7 +595,7 @@ mod tests {
         let class = |day| timed("Algebra", &format!("2027-01-{day} 10:00"), &format!("2027-01-{day} 12:00"));
         let start = |day| tz.with_ymd_and_hms(2027, 1, day, 10, 0, 0).unwrap().timestamp();
         let mut s = source("1", true, "", vec![class(12), class(13)]);
-        assert!(!any_hidden(std::slice::from_ref(&s), now, tz));
+        assert!(hidden_list(std::slice::from_ref(&s), now, tz).is_empty());
         s.hidden_classes = Rc::new([Mark { title: "Algebra".into(), start: start(12) }].into());
         let sources = [s];
         let seen = |all| build_days(&sources, true, all, now, tz, 9).into_iter().flat_map(|d| d.items).map(|i| (i.start_ts, i.hidden, i.class_hidden, i.course_hidden)).collect::<Vec<_>>();
@@ -532,7 +604,26 @@ mod tests {
         let week = |all| build_schedule(&sources, all, now, tz, 0, 7).days.iter().map(|d| d.items.len()).sum::<usize>();
         assert_eq!((week(false), week(true)), (1, 2));
         // The course itself is not hidden, and there is something to bring back until the class has passed.
-        assert!(!courses(&sources, now, tz)[0].hidden && any_hidden(&sources, now, tz));
-        assert!(!any_hidden(&sources, now + chrono::Duration::hours(30), tz));
+        assert!(!courses(&sources, now, tz)[0].hidden);
+        let list = hidden_list(&sources, now, tz);
+        assert_eq!((list.len(), list[0].course, list[0].start_ts, list[0].date.as_str()), (1, false, start(12), "2027-01-12"));
+        assert!(hidden_list(&sources, now + chrono::Duration::hours(30), tz).is_empty());
+    }
+
+    #[test]
+    fn lists_what_is_hidden() {
+        let tz = chrono_tz::Europe::Helsinki;
+        let now = tz.with_ymd_and_hms(2027, 1, 11, 8, 0, 0).unwrap().with_timezone(&Utc);
+        let class = |t, day| timed(t, &format!("2027-01-{day} 10:00"), &format!("2027-01-{day} 12:00"));
+        let start = |day| tz.with_ymd_and_hms(2027, 1, day, 10, 0, 0).unwrap().timestamp();
+        let mut a = source("1", true, "", vec![class("Physics", 20), class("Physics", 14), class("Algebra", 15), class("Algebra", 13), class("Old", 10)]);
+        a.hidden = ["Physics".to_string(), "Old".to_string()].into();
+        a.hidden_classes = Rc::new([15, 13, 14].map(|d| Mark { title: if d == 14 { "Physics" } else { "Algebra" }.into(), start: start(d) }).into());
+        // The same classes in another calendar are listed once.
+        let mut b = source("2", false, "", vec![class("Physics", 14), class("Physics", 20), class("Algebra", 13)]);
+        (b.hidden, b.hidden_classes) = (a.hidden.clone(), a.hidden_classes.clone());
+        let list: Vec<_> = hidden_list(&[a, b], now, tz).into_iter().map(|h| (h.title, h.course, h.calendar_ids.len(), h.sessions, h.start_ts)).collect();
+        let t = |title: &str, course, ids, sessions, day| (title.to_string(), course, ids, sessions, start(day));
+        assert_eq!(list, [t("Physics", true, 2, 2, 14), t("Algebra", false, 1, 1, 13), t("Physics", false, 1, 1, 14), t("Algebra", false, 1, 1, 15)]);
     }
 }

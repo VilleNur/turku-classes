@@ -31,9 +31,12 @@ ColumnLayout {
     // The class whose details are open, and its day.
     property var openItem: null
     property var openDay: null
+    // The list of everything hidden is open.
+    property bool hiddenOpen: false
+    readonly property bool timetable: ready && !openItem && !hiddenOpen
     readonly property bool ready: !root.errorText && !root.needsSetup && root.agenda !== null
-    readonly property bool showWeek: ready && root.weekView && !openItem
-    readonly property bool showList: ready && !root.weekView && !openItem && root.shownDays.length > 0
+    readonly property bool showWeek: timetable && root.weekView
+    readonly property bool showList: timetable && !root.weekView && root.shownDays.length > 0
     readonly property real bodyHeight: ready && root.weekView ? weekView.wantedHeight
         : ready && root.shownDays.length > 0 ? agendaColumn.implicitHeight : Kirigami.Units.gridUnit * 9
 
@@ -92,10 +95,16 @@ ColumnLayout {
         function onExpandedChanged() {
             if (!root.expanded) {
                 full.openItem = null;
+                full.hiddenOpen = false;
                 full.message = "";
             }
         }
-        function onWeekViewChanged() { full.openItem = null; }
+        function onWeekViewChanged() {
+            full.openItem = null;
+            full.hiddenOpen = false;
+        }
+        // The last one was brought back.
+        function onHasHiddenChanged() { if (!root.hasHidden) full.hiddenOpen = false; }
     }
 
     spacing: Kirigami.Units.smallSpacing
@@ -179,6 +188,22 @@ ColumnLayout {
         }
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
+            visible: full.ready && root.hasHidden
+            icon.name: "view-list-details-symbolic"
+            checkable: true
+            checked: full.hiddenOpen
+            onToggled: {
+                full.openItem = null;
+                full.hiddenOpen = checked;
+            }
+            display: QQC2.AbstractButton.IconOnly
+            text: i18n("List everything hidden")
+            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.visible: hovered
+            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+        PlasmaComponents3.ToolButton {
+            Layout.alignment: Qt.AlignTop
             visible: full.ready
             icon.name: root.weekView ? "view-calendar-list" : "view-calendar-week"
             onClicked: Plasmoid.configuration.view = root.weekView ? "list" : "week"
@@ -203,7 +228,7 @@ ColumnLayout {
 
     Kirigami.Separator {
         Layout.fillWidth: true
-        visible: full.showList || full.showWeek || full.openItem !== null
+        visible: full.showList || full.showWeek || full.openItem !== null || full.hiddenOpen
     }
 
     Item {
@@ -242,7 +267,7 @@ ColumnLayout {
         PlasmaExtras.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.gridUnit * 2
-            visible: full.ready && !root.weekView && !full.openItem && root.shownDays.length === 0
+            visible: full.timetable && !root.weekView && root.shownDays.length === 0
             iconName: "checkmark"
             text: i18n("No upcoming classes")
             explanation: root.refreshError ? "" : i18n("Enjoy the free time.")
@@ -265,6 +290,15 @@ ColumnLayout {
             onClosed: full.openItem = null
             onMarkAsked: on => full.mark(item, on)
             onHideAsked: (wholeCourse, on) => full.setHidden(wholeCourse ? { title: item.title, ids: item.calendar_ids } : { title: item.title, start: item.start_ts }, on)
+        }
+
+        HiddenList {
+            anchors.fill: parent
+            visible: full.ready && full.hiddenOpen
+            entries: root.agenda ? root.agenda.hidden || [] : []
+            zoom: full.zoom
+            onClosed: full.hiddenOpen = false
+            onShowAsked: entry => full.setHidden(entry.course ? { title: entry.title, ids: entry.calendar_ids } : { title: entry.title, start: entry.start_ts }, false)
         }
 
         PlasmaComponents3.ScrollView {

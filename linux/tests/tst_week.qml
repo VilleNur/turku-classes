@@ -12,6 +12,12 @@ TestCase {
         return { weekend: weekend, items: items };
     }
 
+    function test_hiddenWhen() {
+        const h = { weekday: "Friday", date: "2027-01-15", start: "10:15", end: "12:00", all_day: false, room: "R1" };
+        compare(Tools.hiddenWhen(h, "All day"), "Friday 15.01.2027 · 10:15–12:00 · R1");
+        compare(Tools.hiddenWhen(Object.assign({}, h, { all_day: true, room: "" }), "All day"), "Friday 15.01.2027 · All day");
+    }
+
     function test_weekends() {
         const days = [day(false, []), day(true, []), day(true, [item(10, 12)])];
         const seen = w => Tools.weekDays(days, w).map(d => d.line);

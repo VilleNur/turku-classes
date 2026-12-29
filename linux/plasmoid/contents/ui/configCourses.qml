@@ -13,6 +13,7 @@ KCM.ScrollViewKCM {
 
     property string cfg_command
     property var courses: []
+    property var hiddenClasses: []   // single ones
     property var checkErrors: ({})   // added course id: why its last study guide check failed
     property string errorText: ""
     property bool loading: true
@@ -34,6 +35,7 @@ KCM.ScrollViewKCM {
                     failed[a.id] = a.check_error;
             checkErrors = failed;
             courses = r.data ? r.data.courses : [];
+            hiddenClasses = ((r.data && r.data.hidden) || []).filter(h => !h.course);
         });
     }
 
@@ -49,6 +51,15 @@ KCM.ScrollViewKCM {
 
     function setHidden(course, hide) {
         exec.run([hide ? "hide" : "show", "--json", "--calendar", course.calendar, "--", course.title], () => changed());
+    }
+
+    function showClass(entry) {
+        exec.run(["show", "--at", String(entry.start_ts), "--json", "--", entry.title], (code, out, err) => {
+            const r = Tools.parse(code, out, err);
+            if (r.error)
+                say(Kirigami.MessageType.Error, r.error);
+            changed();
+        });
     }
 
     function originText(c) {
@@ -196,6 +207,52 @@ KCM.ScrollViewKCM {
                     onClicked: {
                         removeDialog.course = entry.modelData;
                         removeDialog.open();
+                    }
+                }
+            }
+        }
+
+        // Single hidden classes. A hidden course is unticked above.
+        footer: ColumnLayout {
+            width: ListView.view ? ListView.view.width : 0
+            visible: page.hiddenClasses.length > 0
+            height: visible ? implicitHeight : 0
+            spacing: Kirigami.Units.smallSpacing
+            Kirigami.ListSectionHeader {
+                Layout.fillWidth: true
+                text: i18n("Hidden classes")
+            }
+            Repeater {
+                model: page.hiddenClasses
+                delegate: RowLayout {
+                    id: single
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                    spacing: Kirigami.Units.largeSpacing
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            text: single.modelData.title
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            text: Tools.hiddenWhen(single.modelData, i18n("All day"))
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: Kirigami.Theme.disabledTextColor
+                            font: Kirigami.Theme.smallFont
+                        }
+                    }
+                    QQC2.Button {
+                        icon.name: "view-visible-symbolic"
+                        text: i18n("Show again")
+                        onClicked: page.showClass(single.modelData)
                     }
                 }
             }

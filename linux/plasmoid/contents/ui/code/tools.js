@@ -164,3 +164,8 @@ function lanes(items) {
     close();
     return out;
 }
+
+// The day, time and room of a hidden class. No i18n in this file, so the words come from outside.
+function hiddenWhen(h, allDay) {
+    return [h.weekday + " " + longDate(h.date), h.all_day ? allDay : h.start + "–" + h.end, h.room].filter(s => s !== "").join(" · ");
+}

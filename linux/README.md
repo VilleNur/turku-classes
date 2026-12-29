@@ -42,7 +42,8 @@ link, cache and hidden-course list.
     it is moved.
   - **Hide this class,** only that one, or **Hide the whole course.** *Undo* is there for a while. To bring something back later,
     press the eye at the top, which is there when something is hidden, or `Ctrl`+click anywhere in the widget. Hidden classes are then
-    shown faintly. Click one to show it again. Settings > Courses has the hidden courses too, and Settings > Appearance can turn
+    shown faintly. Click one to show it again. The button next to the eye
+    lists everything hidden, also further ahead, with *Show again* for each. Settings > Courses has the same, and Settings > Appearance can turn
     `Ctrl`+click off. A hidden class stays hidden if it is moved.
 - **An orange dot** is on a class that was moved, added, cancelled or got another room in the last week. Its details tell what
   changed. Only for *My classes*.
