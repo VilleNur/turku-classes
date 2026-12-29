@@ -144,6 +144,7 @@ Item {
         cursorShape: Qt.PointingHandCursor
     }
     TapHandler {
+        acceptedModifiers: Qt.NoModifier   // Ctrl+click is for hidden courses
         onTapped: row.opened()
     }
     PlasmaComponents3.ToolTip {

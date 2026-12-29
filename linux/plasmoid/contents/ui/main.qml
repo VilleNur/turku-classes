@@ -27,6 +27,10 @@ PlasmoidItem {
     // The classes of hidden courses too, to bring one back. Never for the countdown and reminders.
     property bool showHidden: false
     onShowHiddenChanged: poll(true)
+    function toggleHidden() {
+        if (hasHidden || showHidden)
+            showHidden = !showHidden;
+    }
     readonly property bool hasHidden: agenda !== null && (agenda.courses || []).some(c => c.hidden)
     readonly property real nowMinute: schedule && agenda ? schedule.now_min + (nowTs - agenda.now) / 60 : 0
 

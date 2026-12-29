@@ -42,7 +42,7 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | The program gives the days of the week view, with minutes from midnight (3.2) | The time zone can be another than the computer's, so the widget must not work out days or times itself |
 | Important classes are marked by hand, one class at a time (3.2) | Asked for. Finding exams by words like "exam" would miss some. The mark is kept by course and start, and moves along when a change is found, because calendars don't have reliable ids |
 | A changed class has a dot, and what changed is in its details (3.2) | A new course gets no dots: all of its classes would have one |
-| "Hide this course" asks nothing, but has Undo (3.2) | Quicker than a question. The eye button shows hidden classes faintly, so that one can be brought back where it was hidden. Not Ctrl+click, which nobody would find. Hidden classes never count for the countdown and reminders, also while they are shown |
+| "Hide this course" asks nothing, but has Undo (3.2) | Quicker than a question. The eye button shows hidden classes faintly, so that one can be brought back where it was hidden. Ctrl+click anywhere does the same, asked for; the button is there because nobody would find that alone. Hidden classes never count for the countdown and reminders, also while they are shown |
 | One version number in `core/Cargo.toml` for the program, the widget and the phone app (3.0) | A release is one thing to number. The key has its own |
 | Course links use the study guides' public JSON interface | Exact start, end and room, instead of reading web page text |
 | Linked courses are checked again twice a day | Moved sessions update by themselves; the Windows version couldn't |
@@ -86,7 +86,7 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 
 ## Not done
 
-Tapping a room to see it on a map. Left out on purpose: month calendar, homework and exam lists; the app answers "what is next?".
+Tapping a room to see it on a map. Own events beside the classes, such as a meeting with classmates: maybe later. Left out on purpose: month calendar, homework and exam lists; the app answers "what is next?".
 
 ## How to check a rebuild
 

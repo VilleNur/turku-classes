@@ -15,6 +15,8 @@ ColumnLayout {
     readonly property real maxPopupHeight: root.cfg.fitAll
         ? Screen.desktopAvailableHeight * 0.85
         : Kirigami.Units.gridUnit * root.cfg.popupHeight
+    HiddenToggle {}
+
     // The class whose details are open, and its day.
     property var openItem: null
     property var openDay: null
@@ -153,7 +155,7 @@ ColumnLayout {
             onToggled: root.showHidden = checked
             display: QQC2.AbstractButton.IconOnly
             text: i18n("Show hidden courses")
-            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.text: text + "\n" + i18n("Or Ctrl+click anywhere in the widget")
             PlasmaComponents3.ToolTip.visible: hovered
             PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
