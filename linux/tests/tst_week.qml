@@ -1,0 +1,42 @@
+import QtTest
+import "../plasmoid/contents/ui/code/tools.js" as Tools
+
+// The week view's calculations: qmltestrunner -input linux/tests
+TestCase {
+    name: "Week"
+
+    function item(from, to, allDay) {
+        return { from_min: from * 60, to_min: to * 60, all_day: allDay === true };
+    }
+    function day(weekend, items) {
+        return { weekend: weekend, items: items };
+    }
+
+    function test_weekends() {
+        const days = [day(false, []), day(true, []), day(true, [item(10, 12)])];
+        const seen = w => Tools.weekDays(days, w).map(d => d.line);
+        compare(seen("line"), [false, true, false]);
+        compare(seen("show"), [false, false, false]);
+        compare(seen("hide"), [false, false]);   // the one with a class stays
+        compare(Tools.weekDays(null, "line"), []);
+    }
+
+    function test_hours() {
+        const h = (...items) => { const r = Tools.hours([day(false, items)]); return [r.from, r.to]; };
+        compare(h(item(8.25, 10), item(14, 15.75)), [8, 16]);
+        compare(h(item(12, 13)), [12, 16]);
+        compare(h(item(22, 24)), [20, 24]);
+        compare(h(item(0, 24, true)), [8, 16]);   // only an all-day class
+        compare(h(item(0, 24)), [0, 24]);
+        compare(h(item(23, 23)), [20, 24]);
+    }
+
+    function test_lanes() {
+        const l = (...items) => Tools.lanes(items).map(p => [p.lane, p.lanes]);
+        compare(l(item(8, 10), item(10, 12)), [[0, 1], [0, 1]]);
+        compare(l(item(8, 10), item(9, 11), item(10, 12), item(13, 14)), [[0, 2], [1, 2], [0, 2], [0, 1]]);
+        compare(l(item(8, 9), item(8, 12), item(8, 10)), [[0, 3], [1, 3], [2, 3]]);
+        compare(l(item(9, 9), item(9, 9)), [[0, 2], [1, 2]]);   // without a length
+        compare(l(item(0, 24, true)), []);
+    }
+}

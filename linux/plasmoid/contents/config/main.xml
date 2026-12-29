@@ -38,6 +38,20 @@
     </entry>
   </group>
   <group name="Appearance">
+    <entry name="view" type="String">
+      <label>"list" or "week"; empty = the week in the tray and on a panel, the list on the desktop</label>
+      <default></default>
+    </entry>
+    <entry name="weekDays" type="Int">
+      <label>Days in the week view, today included</label>
+      <default>7</default>
+      <min>1</min>
+      <max>7</max>
+    </entry>
+    <entry name="weekend" type="String">
+      <label>Weekend days without classes in the week view: "line", "show" or "hide"</label>
+      <default>line</default>
+    </entry>
     <entry name="accent" type="String">
       <default>system</default>
     </entry>

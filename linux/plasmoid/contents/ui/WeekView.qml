@@ -1,0 +1,334 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.plasma.components as PlasmaComponents3
+import org.kde.plasma.extras as PlasmaExtras
+import org.kde.kirigami as Kirigami
+import "code/tools.js" as Tools
+
+// The coming days as columns with hours, or below each other when there is no room for columns.
+ColumnLayout {
+    id: week
+
+    property real zoom: 1
+    signal opened(var item, var day)
+
+    readonly property var schedule: root.schedule
+    readonly property var days: Tools.weekDays(schedule ? schedule.days : [], root.cfg.weekend)
+    readonly property int wholeDays: days.filter(d => !d.line).length
+    readonly property bool empty: !days.some(d => d.items.length > 0)
+    readonly property var hours: Tools.hours(days)
+    readonly property bool hasAllDay: days.some(d => d.items.some(i => i.all_day))
+
+    readonly property real lineSize: Kirigami.Units.smallSpacing + 1   // a weekend day without classes
+    readonly property real hourWidth: hourMetrics.advanceWidth + Kirigami.Units.smallSpacing
+    readonly property bool columns: width - hourWidth - (days.length - wholeDays) * (lineSize + 2) >= wholeDays * Kirigami.Units.gridUnit * 3.9 * zoom
+
+    // How high it would like to be, for the pop-up.
+    readonly property real wantedHeight: nav.implicitHeight + spacing
+        + (empty ? Kirigami.Units.gridUnit * 9
+                 : columns ? Kirigami.Units.gridUnit * (3 + (hours.to - hours.from) * 2) : rows.implicitHeight)
+
+    function dayName(d) {
+        return d.days_away === 0 ? i18n("Today") : d.weekday.slice(0, 3);
+    }
+
+    spacing: Kirigami.Units.smallSpacing
+
+    TextMetrics {
+        id: hourMetrics
+        font.pointSize: Kirigami.Theme.smallFont.pointSize * week.zoom
+        text: "00"
+    }
+
+    RowLayout {
+        id: nav
+        Layout.fillWidth: true
+        spacing: 0
+
+        PlasmaComponents3.ToolButton {
+            icon.name: "go-previous-symbolic"
+            display: QQC2.AbstractButton.IconOnly
+            text: i18n("Earlier days")
+            enabled: root.weekOffset > 0
+            onClicked: root.showWeek(root.weekOffset - root.cfg.weekDays)
+            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.visible: hovered
+            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+        PlasmaComponents3.ToolButton {
+            icon.name: "go-next-symbolic"
+            display: QQC2.AbstractButton.IconOnly
+            text: i18n("Later days")
+            // Nothing to see after the last class.
+            enabled: week.schedule !== null && week.schedule.later !== null
+            onClicked: root.showWeek(root.weekOffset + root.cfg.weekDays)
+            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.visible: hovered
+            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+        PlasmaComponents3.Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.smallSpacing
+            text: {
+                const all = week.schedule ? week.schedule.days : [];
+                if (all.length === 0)
+                    return "";
+                const first = Tools.shortDate(all[0].date), last = Tools.shortDate(all[all.length - 1].date);
+                return first === last ? first : first + "–" + last;
+            }
+            font.pointSize: Kirigami.Theme.defaultFont.pointSize * week.zoom
+            color: root.weekOffset > 0 ? root.farColor : Kirigami.Theme.textColor
+            elide: Text.ElideRight
+        }
+        PlasmaComponents3.ToolButton {
+            visible: root.weekOffset > 0
+            icon.name: "go-jump-today"
+            text: i18n("Today")
+            onClicked: root.showWeek(0)
+        }
+    }
+
+    Item {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+
+        PlasmaExtras.PlaceholderMessage {
+            anchors.centerIn: parent
+            width: parent.width - Kirigami.Units.gridUnit * 2
+            visible: week.empty && week.schedule !== null
+            iconName: "checkmark"
+            text: {
+                const n = week.schedule ? week.schedule.days.length : 0;
+                if (root.weekOffset > 0)
+                    return i18n("No classes on these days");
+                return n === 1 ? i18n("No classes today") : i18n("No classes in the next %1 days", n);
+            }
+            explanation: {
+                const l = week.schedule ? week.schedule.later : null;
+                if (!l)
+                    return i18n("Nothing after them either.");
+                const day = l.weekday + " " + Tools.shortDate(l.date);
+                return l.days_away === 1 ? i18n("Next: %1, tomorrow.", day) : i18n("Next: %1, in %2 days.", day, l.days_away);
+            }
+            helpfulAction: week.schedule && week.schedule.later ? showLater : null
+        }
+        QQC2.Action {
+            id: showLater
+            icon.name: "go-next-symbolic"
+            text: i18n("Show those days")
+            onTriggered: root.showWeek(week.schedule.later.days_away)
+        }
+
+        // Columns: the names of the days, all-day classes, and the hours below them.
+        ColumnLayout {
+            anchors.fill: parent
+            visible: !week.empty && week.columns
+            spacing: 2
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: week.hourWidth
+                spacing: 2
+                Repeater {
+                    model: week.columns ? week.days : []
+                    delegate: ColumnLayout {
+                        id: head
+                        required property var modelData
+                        Layout.fillWidth: !modelData.line
+                        Layout.preferredWidth: modelData.line ? week.lineSize : 1
+                        Layout.maximumWidth: modelData.line ? week.lineSize : Number.POSITIVE_INFINITY
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 0
+                        PlasmaComponents3.Label {
+                            visible: !head.modelData.line
+                            Layout.fillWidth: true
+                            text: week.dayName(head.modelData)
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * week.zoom
+                            color: head.modelData.days_away === 0 ? root.accentColor : Kirigami.Theme.textColor
+                            elide: Text.ElideRight
+                        }
+                        PlasmaComponents3.Label {
+                            visible: !head.modelData.line
+                            Layout.fillWidth: true
+                            text: Tools.shortDate(head.modelData.date)
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize * week.zoom
+                            color: Kirigami.Theme.disabledTextColor
+                            elide: Text.ElideRight
+                        }
+                        Repeater {
+                            model: head.modelData.items.filter(i => i.all_day)
+                            delegate: ClassBlock {
+                                required property var modelData
+                                item: modelData
+                                zoom: week.zoom
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: lineHeight + Kirigami.Units.smallSpacing
+                                onOpened: week.opened(item, head.modelData)
+                            }
+                        }
+                    }
+                }
+            }
+
+            PlasmaComponents3.ScrollView {
+                id: scroll
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+
+                Item {
+                    id: grid
+                    readonly property int count: week.hours.to - week.hours.from
+                    readonly property real hourHeight: Math.max(Kirigami.Units.gridUnit * 1.5 * week.zoom, (scroll.availableHeight - 1) / count)
+                    function place(minute) {
+                        return (minute - week.hours.from * 60) / 60 * hourHeight;
+                    }
+                    width: scroll.availableWidth
+                    implicitHeight: hourHeight * count + 1
+
+                    Repeater {
+                        model: grid.count + 1
+                        delegate: Item {
+                            required property int index
+                            y: Math.round(index * grid.hourHeight)
+                            width: grid.width
+                            PlasmaComponents3.Label {
+                                visible: parent.index < grid.count
+                                text: week.hours.from + parent.index
+                                width: week.hourWidth - Kirigami.Units.smallSpacing
+                                horizontalAlignment: Text.AlignRight
+                                font.pointSize: hourMetrics.font.pointSize
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+                            Rectangle {
+                                x: week.hourWidth
+                                width: parent.width - x
+                                height: 1
+                                color: root.tint(Kirigami.Theme.textColor, 0.12)
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: week.hourWidth
+                        spacing: 2
+                        Repeater {
+                            model: week.columns ? week.days : []
+                            delegate: Item {
+                                id: column
+                                required property var modelData
+                                Layout.fillWidth: !modelData.line
+                                Layout.fillHeight: true
+                                Layout.preferredWidth: modelData.line ? week.lineSize : 1
+                                Layout.maximumWidth: modelData.line ? week.lineSize : Number.POSITIVE_INFINITY
+
+                                WeekendLine {
+                                    visible: column.modelData.line
+                                    anchors.fill: parent
+                                    day: column.modelData
+                                }
+                                Repeater {
+                                    model: Tools.lanes(column.modelData.items)
+                                    delegate: ClassBlock {
+                                        required property var modelData
+                                        item: modelData.item
+                                        zoom: week.zoom
+                                        x: column.width / modelData.lanes * modelData.lane
+                                        width: column.width / modelData.lanes - (modelData.lane < modelData.lanes - 1 ? 1 : 0)
+                                        y: grid.place(item.from_min) + 1
+                                        height: Math.max(lineHeight + 2, grid.place(item.to_min) - grid.place(item.from_min) - 1)
+                                        onOpened: week.opened(item, column.modelData)
+                                    }
+                                }
+                                // The time now.
+                                Rectangle {
+                                    visible: column.modelData.days_away === 0 && root.nowMinute >= week.hours.from * 60 && root.nowMinute <= week.hours.to * 60
+                                    y: Math.round(grid.place(root.nowMinute)) - 1
+                                    width: parent.width
+                                    height: 2
+                                    color: Kirigami.Theme.negativeTextColor
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Rows: a day on each, its classes below each other.
+        PlasmaComponents3.ScrollView {
+            id: rowScroll
+            anchors.fill: parent
+            visible: !week.empty && !week.columns
+            contentWidth: availableWidth
+            QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+
+            ColumnLayout {
+                id: rows
+                width: rowScroll.availableWidth
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    model: week.columns ? [] : week.days
+                    delegate: RowLayout {
+                        id: day
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+
+                        WeekendLine {
+                            visible: day.modelData.line
+                            Layout.fillWidth: true
+                            implicitHeight: week.lineSize
+                            day: day.modelData
+                        }
+                        ColumnLayout {
+                            visible: !day.modelData.line
+                            Layout.preferredWidth: Kirigami.Units.gridUnit * 3 * week.zoom
+                            Layout.alignment: Qt.AlignTop
+                            spacing: 0
+                            PlasmaComponents3.Label {
+                                text: week.dayName(day.modelData)
+                                font.bold: true
+                                font.pointSize: Kirigami.Theme.defaultFont.pointSize * week.zoom
+                                color: day.modelData.days_away === 0 ? root.accentColor : Kirigami.Theme.textColor
+                            }
+                            PlasmaComponents3.Label {
+                                text: Tools.shortDate(day.modelData.date)
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize * week.zoom
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+                        }
+                        ColumnLayout {
+                            visible: !day.modelData.line
+                            Layout.fillWidth: true
+                            Layout.alignment: day.modelData.items.length > 0 ? Qt.AlignTop : Qt.AlignVCenter
+                            spacing: 2
+                            PlasmaComponents3.Label {
+                                visible: day.modelData.items.length === 0
+                                text: i18n("No classes")
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize * week.zoom
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+                            Repeater {
+                                model: day.modelData.items
+                                delegate: ClassBlock {
+                                    required property var modelData
+                                    item: modelData
+                                    zoom: week.zoom
+                                    showTime: true
+                                    Layout.fillWidth: true
+                                    onOpened: week.opened(item, day.modelData)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

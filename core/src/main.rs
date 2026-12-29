@@ -58,6 +58,8 @@ re-checked against the study guide twice a day.
 
 Options:
   --days <1-5>          How many teaching days to show (default: 2 in the terminal, 5 in JSON)
+  --schedule <1-7>      With agenda --json: also every day of a week view, empty ones too
+  --from <DAYS>         With --schedule: how many days from today it begins (default: 0)
   --tz <ZONE>           Time zone such as Europe/Helsinki (default: settings, then system)
   --offline             Use the saved timetable; do not download
   --notify <MINUTES>    With agenda: send a desktop notification this long before each class
@@ -87,6 +89,8 @@ struct Opts {
     cmd: String,
     args: Vec<String>,
     days: Option<usize>,
+    schedule: Option<i64>,
+    from: i64,
     tz: Option<String>,
     offline: bool,
     notify: Option<i64>,
@@ -129,6 +133,14 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Opts, String> {
                 let v = val("--days")?;
                 let n: usize = v.parse().map_err(|_| format!("--days expects 1-5, got {v}"))?;
                 o.days = Some(n.clamp(1, agenda::MAX_DAYS));
+            }
+            "--schedule" => {
+                let v = val("--schedule")?;
+                o.schedule = Some(v.parse::<i64>().map_err(|_| format!("--schedule expects 1-7, got {v}"))?.clamp(1, agenda::MAX_SCHEDULE));
+            }
+            "--from" => {
+                let v = val("--from")?;
+                o.from = v.parse::<i64>().map_err(|_| format!("--from expects a number of days, got {v}"))?.clamp(0, agenda::MAX_FROM);
             }
             "--tz" => o.tz = Some(val("--tz")?),
             "--offering" => o.offering = Some(val("--offering")?),
@@ -492,6 +504,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
                 "has_courses": !added_list.is_empty(),
                 "courses": course_list,
                 "added": added_json,
+                "schedule": o.schedule.map(|n| agenda::build_schedule(&sources, now, tz, o.from, n)),
             }),
         };
         println!("{out}");

@@ -15,13 +15,29 @@ ColumnLayout {
     readonly property real maxPopupHeight: root.cfg.fitAll
         ? Screen.desktopAvailableHeight * 0.85
         : Kirigami.Units.gridUnit * root.cfg.popupHeight
-    readonly property bool showList: !root.errorText && !root.needsSetup && root.agenda !== null && root.shownDays.length > 0
-    readonly property real bodyHeight: showList ? agendaColumn.implicitHeight : Kirigami.Units.gridUnit * 9
+    // The class whose details are open, and its day.
+    property var openItem: null
+    property var openDay: null
+    readonly property bool ready: !root.errorText && !root.needsSetup && root.agenda !== null
+    readonly property bool showWeek: ready && root.weekView && !openItem
+    readonly property bool showList: ready && !root.weekView && !openItem && root.shownDays.length > 0
+    readonly property real bodyHeight: ready && root.weekView ? weekView.wantedHeight
+        : ready && root.shownDays.length > 0 ? agendaColumn.implicitHeight : Kirigami.Units.gridUnit * 9
+
+    function open(item, day) {
+        openDay = day;
+        openItem = item;
+    }
+    Connections {
+        target: root
+        function onExpandedChanged() { if (!root.expanded) full.openItem = null; }
+        function onWeekViewChanged() { full.openItem = null; }
+    }
 
     spacing: Kirigami.Units.smallSpacing
 
     Layout.minimumWidth: Kirigami.Units.gridUnit * 14
-    Layout.preferredWidth: Kirigami.Units.gridUnit * 20 * Math.max(0.85, zoom)
+    Layout.preferredWidth: Kirigami.Units.gridUnit * (root.weekView ? 32 : 20) * Math.max(0.85, zoom)
     Layout.minimumHeight: Kirigami.Units.gridUnit * 7
     // The popup shrinks for short lists and scrolls when taller than the limit.
     Layout.preferredHeight: root.onDesktop
@@ -83,6 +99,17 @@ ColumnLayout {
 
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
+            visible: full.ready
+            icon.name: root.weekView ? "view-calendar-list" : "view-calendar-week"
+            onClicked: Plasmoid.configuration.view = root.weekView ? "list" : "week"
+            display: QQC2.AbstractButton.IconOnly
+            text: root.weekView ? i18n("Show the list") : i18n("Show the week")
+            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.visible: hovered
+            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+        PlasmaComponents3.ToolButton {
+            Layout.alignment: Qt.AlignTop
             icon.name: "view-refresh"
             enabled: !root.busy && !root.needsSetup
             onClicked: root.refreshNow()
@@ -96,7 +123,7 @@ ColumnLayout {
 
     Kirigami.Separator {
         Layout.fillWidth: true
-        visible: full.showList
+        visible: full.showList || full.showWeek || full.openItem !== null
     }
 
     Item {
@@ -135,10 +162,27 @@ ColumnLayout {
         PlasmaExtras.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.gridUnit * 2
-            visible: !root.errorText && !root.needsSetup && root.agenda !== null && root.shownDays.length === 0
+            visible: full.ready && !root.weekView && !full.openItem && root.shownDays.length === 0
             iconName: "checkmark"
             text: i18n("No upcoming classes")
             explanation: root.refreshError ? "" : i18n("Enjoy the free time.")
+        }
+
+        WeekView {
+            id: weekView
+            anchors.fill: parent
+            visible: full.showWeek
+            zoom: full.zoom
+            onOpened: (item, day) => full.open(item, day)
+        }
+
+        ClassDetails {
+            anchors.fill: parent
+            visible: full.ready && full.openItem !== null
+            item: full.openItem
+            day: full.openDay
+            zoom: full.zoom
+            onClosed: full.openItem = null
         }
 
         PlasmaComponents3.ScrollView {
@@ -181,6 +225,7 @@ ColumnLayout {
                                 required property var modelData
                                 item: modelData
                                 far: dayBlock.modelData.far
+                                onOpened: full.open(item, dayBlock.modelData)
                                 zoom: full.zoom
                                 timeWidth: Math.max(timeMetrics.advanceWidth, allDayMetrics.advanceWidth) + Kirigami.Units.smallSpacing
                             }

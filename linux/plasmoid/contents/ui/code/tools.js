@@ -102,3 +102,65 @@ function shortDate(iso) {
 function styled(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
 }
+
+// "2027-01-15" -> "15.01.2027"
+function longDate(iso) {
+    const p = iso.split("-");
+    return p[2] + "." + p[1] + "." + p[0];
+}
+
+// The days to draw in the week view. A weekend day without classes can be a thin line or left out;
+// one that has a class is always a whole day.
+function weekDays(days, weekend) {
+    const out = [];
+    for (const d of days || []) {
+        const small = d.weekend && d.items.length === 0 && weekend !== "show";
+        if (!small || weekend !== "hide")
+            out.push(Object.assign({}, d, { line: small }));
+    }
+    return out;
+}
+
+// The hours the week view needs, whole ones and at least four: { from, to }
+function hours(days) {
+    let from = 24, to = 0;
+    for (const d of days)
+        for (const i of d.items)
+            if (!i.all_day) {
+                from = Math.min(from, Math.floor(i.from_min / 60));
+                to = Math.max(to, Math.ceil(i.to_min / 60));
+            }
+    if (from >= 24)
+        return { from: 8, to: 16 };
+    to = Math.max(to, from + 1);
+    if (to - from < 4)
+        to = Math.min(24, from + 4);
+    return { from: Math.min(from, to - 4), to: to };
+}
+
+// Classes at the same time go side by side: each gets its lane and how many there are.
+function lanes(items) {
+    const out = [];
+    let group = [], ends = [], groupEnd = -1;
+    const close = () => {
+        for (const g of group)
+            g.lanes = ends.length;
+        group = [];
+        ends = [];
+    };
+    for (const i of items.filter(i => !i.all_day).sort((a, b) => a.from_min - b.from_min || b.to_min - a.to_min)) {
+        const end = Math.max(i.to_min, i.from_min + 15);
+        if (i.from_min >= groupEnd)
+            close();
+        let lane = ends.findIndex(e => e <= i.from_min);
+        if (lane < 0)
+            lane = ends.length;
+        ends[lane] = end;
+        groupEnd = Math.max(groupEnd, end);
+        const place = { item: i, lane: lane, lanes: 1 };
+        group.push(place);
+        out.push(place);
+    }
+    close();
+    return out;
+}

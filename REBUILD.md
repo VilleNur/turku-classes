@@ -14,6 +14,7 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 - A class a week or more ahead shows its date, how many days away it is, and another color. A bare *Friday* looked like this week's when it was in three weeks.
 - A tray icon with a countdown, *NOW* during class, and a reminder 10 minutes before (once, even with several widgets). The phone reminds too, also when asleep.
 - A notice when a class is moved, added, cancelled, removed or gets another room. Not for hidden courses, and not for classes that only come into view because the 200 days move on.
+- A week that begins from today, as well as the list (Linux). Days without classes and today's finished classes are in it.
 - On a Stream Deck: the next class with a pulse before it starts, and the orange logo when there is nothing to show.
 - Up to five calendars, each with a name, a colour and "My classes". Others' classes are only shown. A link is saved only after it has worked.
 - Courses can be hidden. Added courses come from a UTU or Åbo Akademi study guide link, or a pasted timetable, and disappear after the last session.
@@ -34,6 +35,11 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | Hidden courses belong to a calendar (3.0) | Hiding your own Chemistry must not hide a partner's |
 | Settings from version 2 are read as they are and saved in the new form | The one link becomes the first calendar. Going back to version 2 needs the link again |
 | Turku AMK course pages can't be added | Its study guide has a browser check. Don't try to get around it; a calendar link or pasting works |
+| The week is a second view of the same widget, not a widget of its own (3.2, 2026-12-29) | One thing to install and set up. Each copy remembers its view, so two copies on the desktop show both |
+| The week begins from today, not from Monday (3.2) | Asked for. On a Thursday, a calendar week is mostly over |
+| A free weekend is a thin line, and a weekend day with a class is always a whole day (3.2) | Asked for. Hiding must never hide a class |
+| Columns only when each day gets about 70 px, otherwise rows (3.2) | The tray's pop-up is 432 px wide for every tray icon, and columns must fit there with a free weekend |
+| The program gives the days of the week view, with minutes from midnight (3.2) | The time zone can be another than the computer's, so the widget must not work out days or times itself |
 | One version number in `core/Cargo.toml` for the program, the widget and the phone app (3.0) | A release is one thing to number. The key has its own |
 | Course links use the study guides' public JSON interface | Exact start, end and room, instead of reading web page text |
 | Linked courses are checked again twice a day | Moved sessions update by themselves; the Windows version couldn't |
@@ -65,6 +71,7 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 - **Moving the old settings:** Windows had encrypted them. Enter the link and courses again.
 - **UTU courses taught by Åbo Akademi:** UTU's page has no times. Follow its link to the other guide.
 - **Two icons in the bottom bar:** the tray adds the widget by itself, so don't add it to the panel too.
+- **`preferredRepresentation: compactRepresentation` in the tray:** the system tray opens only widgets that leave it empty, so clicking the icon did nothing (until 3.2). A pop-up tested with `plasmawindowed` doesn't show this. It takes a real tray, for example `plasmashell` in `kwin_wayland --virtual` with its own `HOME`, `XDG_RUNTIME_DIR` and `dbus-run-session`.
 - **Refreshing the key the moment the computer wakes up:** the network takes about 4 seconds, and after a failed download Turku Classes waits a minute, so the key showed a red "!" for 1 to 2 minutes. Wait 8 seconds, and show a failure only when it lasts: the widget can also try too early.
 - **Cutting course names on the key by the number of letters:** wide letters still went over both edges. Measure the width. Shrinking a name until everything fits doesn't work either: one long Finnish word made it 12 px, too small for the deck. Keep at least 14 px and break the word, in two pieces rather than three.
 - **Adding to the key's picture at its first `</svg>`:** the logo has one of its own, so the red "!" ended up inside it and couldn't be seen. Use the last one.
@@ -80,7 +87,7 @@ Tapping a room to see it on a map. Left out on purpose: month calendar, homework
 
 ## How to check a rebuild
 
-1. `cargo test` in `core/` and `android/build.sh check`; `tests/fixtures/sample.ics` has the difficult cases. GitHub runs the tests after every push (`.github/workflows/`).
+1. `cargo test` in `core/`, `qmltestrunner -input linux/tests` and `android/build.sh check`; `tests/fixtures/sample.ics` has the difficult cases. GitHub runs the tests after every push (`.github/workflows/`).
 2. Use `TODAYCLASSES_HOME` for a test folder, so the real courses aren't touched.
 3. Compare a real week with the university's own calendar.
 4. Import a UTU course and one that Åbo Akademi teaches.

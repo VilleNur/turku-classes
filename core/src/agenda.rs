@@ -1,9 +1,10 @@
 //! Turns cached sessions into the day-by-day agenda the widget and terminal show.
 
 use crate::ics::{Occurrence, Span, at};
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Timelike, Utc, Weekday};
 use chrono_tz::Tz;
 use serde::Serialize;
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::rooms;
@@ -12,6 +13,10 @@ pub const MAX_DAYS: usize = 5;
 
 /// From this many days ahead a bare weekday name would sound like the coming week.
 pub const FAR_DAYS: i64 = 7;
+
+/// The most days the week view shows at once, and how far ahead it can start.
+pub const MAX_SCHEDULE: i64 = 7;
+pub const MAX_FROM: i64 = 400;
 
 /// One calendar, or the courses added by hand.
 #[derive(Debug, Default)]
@@ -61,6 +66,45 @@ pub struct Day {
     pub items: Vec<Item>,
 }
 
+/// A class in the week view, with its place on that day in minutes from midnight (0 to 1440).
+#[derive(Debug, Serialize)]
+pub struct Slot {
+    #[serde(flatten)]
+    pub item: Item,
+    pub from_min: u32,
+    pub to_min: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ScheduleDay {
+    pub date: String,
+    pub weekday: String,
+    pub label: String,
+    pub days_away: i64,
+    pub weekend: bool,
+    pub items: Vec<Slot>,
+}
+
+/// The next day with classes after the days shown.
+#[derive(Debug, Serialize)]
+pub struct Later {
+    pub date: String,
+    pub weekday: String,
+    pub days_away: i64,
+}
+
+/// The week view: every day from the first to the last, also empty ones, with finished classes too.
+#[derive(Debug, Serialize)]
+pub struct Schedule {
+    pub today: String,
+    /// Days from today to the first day.
+    pub from: i64,
+    /// The time now, in minutes from midnight.
+    pub now_min: u32,
+    pub days: Vec<ScheduleDay>,
+    pub later: Option<Later>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Course {
     pub title: String,
@@ -102,6 +146,44 @@ fn put(day: &mut Vec<Item>, item: Item) {
     }
 }
 
+fn item_of(source: &Source, o: &Occurrence, now_ts: i64, tz: Tz) -> Item {
+    let (s, e) = o.bounds(tz);
+    let all_day = matches!(o.span, Span::AllDay { .. });
+    Item {
+        title: o.title.clone(),
+        location: o.location.clone(),
+        room: rooms::short(&o.location),
+        description: o.description.clone(),
+        start_ts: s,
+        end_ts: e,
+        start: if all_day { String::new() } else { hm(s, tz) },
+        end: if all_day { String::new() } else { hm(e, tz) },
+        all_day,
+        cancelled: o.cancelled,
+        ongoing: !all_day && s <= now_ts && now_ts < e,
+        mine: source.mine,
+        calendars: vec![source.name.clone()],
+        colours: Some(source.colour.clone()).filter(|c| !c.is_empty()).into_iter().collect(),
+    }
+}
+
+/// All-day ones first, then by time, the user's own before others'.
+fn sort(items: &mut [Item]) {
+    items.sort_by(|a, b| (!a.all_day, a.start_ts, !a.mine, &a.title).cmp(&(!b.all_day, b.start_ts, !b.mine, &b.title)));
+}
+
+fn weekday(date: NaiveDate) -> String {
+    date.format("%A").to_string()
+}
+
+fn label(date: NaiveDate, today: NaiveDate) -> String {
+    match (date - today).num_days() {
+        0 => "Today".to_string(),
+        1 => "Tomorrow".to_string(),
+        _ => weekday(date),
+    }
+}
+
 /// Up to `max_days` days that still have unfinished, visible sessions.
 /// With `only_mine`, just the user's own classes.
 pub fn build_days(sources: &[Source], only_mine: bool, now: DateTime<Utc>, tz: Tz, max_days: usize) -> Vec<Day> {
@@ -118,23 +200,7 @@ pub fn build_days(sources: &[Source], only_mine: bool, now: DateTime<Utc>, tz: T
         if e <= now_ts {
             continue;
         }
-        let all_day = matches!(o.span, Span::AllDay { .. });
-        let item = Item {
-            title: o.title.clone(),
-            location: o.location.clone(),
-            room: rooms::short(&o.location),
-            description: o.description.clone(),
-            start_ts: s,
-            end_ts: e,
-            start: if all_day { String::new() } else { hm(s, tz) },
-            end: if all_day { String::new() } else { hm(e, tz) },
-            all_day,
-            cancelled: o.cancelled,
-            ongoing: !all_day && s <= now_ts && now_ts < e,
-            mine: source.mine,
-            calendars: vec![source.name.clone()],
-            colours: Some(source.colour.clone()).filter(|c| !c.is_empty()).into_iter().collect(),
-        };
+        let item = item_of(source, o, now_ts, tz);
         match &o.span {
             Span::AllDay { start, end } => {
                 let mut d = (*start).max(today);
@@ -154,26 +220,81 @@ pub fn build_days(sources: &[Source], only_mine: bool, now: DateTime<Utc>, tz: T
         .filter(|(_, items)| !items.is_empty())
         .take(max_days)
         .map(|(date, mut items)| {
-            items.sort_by(|a, b| (!a.all_day, a.start_ts, !a.mine, &a.title).cmp(&(!b.all_day, b.start_ts, !b.mine, &b.title)));
-            let weekday = date.format("%A").to_string();
+            sort(&mut items);
             let days_away = (date - today).num_days();
             let far = days_away >= FAR_DAYS;
-            let label = match days_away {
-                0 => "Today".to_string(),
-                1 => "Tomorrow".to_string(),
-                _ => weekday.clone(),
-            };
+            let label = label(date, today);
             Day {
                 date: date.format("%Y-%m-%d").to_string(),
                 heading: format!("{label} · {}{}", date.format("%d.%m.%Y"), if far { format!(" · in {days_away} days") } else { String::new() }),
                 days_away,
                 far,
-                weekday,
+                weekday: weekday(date),
                 label,
                 items,
             }
         })
         .collect()
+}
+
+/// The first and last day of a class. One that ends at midnight is not on the next day.
+fn dates(o: &Occurrence, tz: Tz) -> (NaiveDate, NaiveDate) {
+    let (first, last) = match &o.span {
+        Span::AllDay { start, end } => (*start, *end - Duration::days(1)),
+        Span::Timed { start, end } => (local_date(*start, tz), local_date((*end - 1).max(*start), tz)),
+    };
+    (first, last.max(first))
+}
+
+/// The `count` days that begin `from` days from today, for the week view.
+pub fn build_schedule(sources: &[Source], now: DateTime<Utc>, tz: Tz, from: i64, count: i64) -> Schedule {
+    let here = now.with_timezone(&tz);
+    let today = here.date_naive();
+    let first = today + Duration::days(from);
+    let after = first + Duration::days(count);
+    let mut by_day: BTreeMap<NaiveDate, Vec<Item>> = first.iter_days().take(count as usize).map(|d| (d, Vec::new())).collect();
+    let mut later: Option<NaiveDate> = None;
+
+    for source in sources {
+        for o in source.occurrences.iter().filter(|o| !source.hidden.contains(&o.title)) {
+            let (start, end) = dates(o, tz);
+            if start >= after {
+                later = Some(later.map_or(start, |d| d.min(start)));
+            } else if end >= first {
+                let item = item_of(source, o, now.timestamp(), tz);
+                for (_, items) in by_day.range_mut(start.max(first)..=end) {
+                    put(items, item.clone());
+                }
+            }
+        }
+    }
+
+    let minute = |ts: i64, date: NaiveDate| {
+        let t = at(ts, tz);
+        match t.date_naive().cmp(&date) {
+            Ordering::Less => 0,
+            Ordering::Equal => t.hour() * 60 + t.minute(),
+            Ordering::Greater => 1440,
+        }
+    };
+    let days = by_day.into_iter().map(|(date, mut items)| {
+        sort(&mut items);
+        ScheduleDay {
+            date: date.format("%Y-%m-%d").to_string(),
+            weekday: weekday(date),
+            label: label(date, today),
+            days_away: (date - today).num_days(),
+            weekend: matches!(date.weekday(), Weekday::Sat | Weekday::Sun),
+            items: items.into_iter().map(|i| Slot { from_min: minute(i.start_ts, date), to_min: minute(i.end_ts, date), item: i }).collect(),
+        }
+    });
+    Schedule {
+        today: today.format("%Y-%m-%d").to_string(),
+        from,
+        now_min: here.hour() * 60 + here.minute(),
+        days: days.collect(),
+        later: later.map(|d| Later { date: d.format("%Y-%m-%d").to_string(), weekday: weekday(d), days_away: (d - today).num_days() }),
+    }
 }
 
 /// Every course title with unfinished sessions, hidden or not, calendar by calendar.
@@ -296,5 +417,46 @@ mod tests {
         let list: Vec<_> = courses(&sources, now, tz).into_iter().map(|c| (c.calendar, c.title, c.sessions)).collect();
         assert_eq!(list.len(), 5);
         assert_eq!(list[1], ("1".to_string(), "Chemistry".to_string(), 2));
+    }
+
+    #[test]
+    fn the_week_view_has_every_day() {
+        let tz = chrono_tz::Europe::Helsinki;
+        // A Wednesday afternoon.
+        let now = tz.with_ymd_and_hms(2026, 12, 16, 12, 30, 0).unwrap().with_timezone(&Utc);
+        let date = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        let mut fair = timed("Fair", "2026-12-18 08:00", "2026-12-18 09:00");
+        fair.span = Span::AllDay { start: date(18), end: date(20) };
+        let occs = vec![
+            timed("Yesterday", "2026-12-15 08:00", "2026-12-15 10:00"),
+            timed("Done", "2026-12-16 08:15", "2026-12-16 10:00"),
+            timed("Night", "2026-12-17 22:00", "2026-12-18 02:00"),
+            timed("Until midnight", "2026-12-20 20:00", "2026-12-21 00:00"),
+            timed("Hidden", "2026-12-23 08:00", "2026-12-23 10:00"),
+            timed("Far", "2027-01-15 10:15", "2027-01-15 12:00"),
+            fair,
+        ];
+        let sources = [Source { hidden: ["Hidden".to_string()].into(), ..source("1", true, "", occs) }];
+        let s = build_schedule(&sources, now, tz, 0, 7);
+        assert_eq!((s.today.as_str(), s.from, s.now_min), ("2026-12-16", 0, 750));
+        assert_eq!(s.days.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(), ["Today", "Tomorrow", "Friday", "Saturday", "Sunday", "Monday", "Tuesday"]);
+        assert_eq!(s.days.iter().map(|d| d.weekend).collect::<Vec<_>>(), [false, false, false, true, true, false, false]);
+        let seen = |s: &Schedule| s.days.iter().map(|d| d.items.iter().map(|i| (i.item.title.clone(), i.from_min, i.to_min)).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let t = |title: &str, from, to| (title.to_string(), from, to);
+        assert_eq!(seen(&s), [
+            vec![t("Done", 495, 600)], // finished, but still shown
+            vec![t("Night", 1320, 1440)],
+            vec![t("Fair", 0, 1440), t("Night", 0, 120)],
+            vec![t("Fair", 0, 1440)],
+            vec![t("Until midnight", 1200, 1440)],
+            vec![],
+            vec![],
+        ]);
+        let later = s.later.unwrap(); // not the hidden one
+        assert_eq!((later.date.as_str(), later.weekday.as_str(), later.days_away), ("2027-01-15", "Friday", 30));
+
+        let s = build_schedule(&sources, now, tz, 30, 1);
+        assert_eq!((s.days.len(), s.days[0].date.as_str(), s.days[0].items.len(), s.later.is_none()), (1, "2027-01-15", 1, true));
+        assert_eq!(serde_json::to_value(&s).unwrap()["days"][0]["items"][0]["title"], "Far");
     }
 }

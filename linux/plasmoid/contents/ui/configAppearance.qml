@@ -9,6 +9,9 @@ import org.kde.plasma.plasmoid
 KCM.SimpleKCM {
     id: page
 
+    property string cfg_view
+    property alias cfg_weekDays: weekDaysSpin.value
+    property string cfg_weekend
     property alias cfg_days: daysCombo.currentIndex
     property string cfg_accent
     property alias cfg_textScale: scaleSlider.value
@@ -34,14 +37,53 @@ KCM.SimpleKCM {
         { value: "violet", label: i18n("Violet") }
     ]
 
+    readonly property bool weekView: cfg_view === "week" || (cfg_view === "" && !onDesktop)
+    readonly property var weekends: [
+        { value: "line", label: i18n("A thin line") },
+        { value: "show", label: i18n("Like other days") },
+        { value: "hide", label: i18n("Hidden") }
+    ]
+
     Kirigami.FormLayout {
         QQC2.ComboBox {
+            Kirigami.FormData.label: i18n("Show:")
+            model: [i18n("List of the next classes"), i18n("Week")]
+            currentIndex: page.weekView ? 1 : 0
+            onActivated: page.cfg_view = currentIndex === 1 ? "week" : "list"
+        }
+        Hint {
+            text: i18n("The button at the top of the widget changes this too. For both at once, add the widget to the desktop twice.")
+        }
+
+        QQC2.SpinBox {
+            id: weekDaysSpin
+            visible: page.weekView
+            Kirigami.FormData.label: i18n("Days in the week, from today:")
+            from: 1
+            to: 7
+        }
+        QQC2.ComboBox {
+            visible: page.weekView
+            Kirigami.FormData.label: i18n("Free weekend days:")
+            model: page.weekends
+            textRole: "label"
+            valueRole: "value"
+            currentIndex: Math.max(0, (page.weekends || []).findIndex(w => w.value === page.cfg_weekend))
+            onActivated: page.cfg_weekend = currentValue
+        }
+        Hint {
+            visible: page.weekView
+            text: i18n("A Saturday or Sunday with a class is always shown. Hidden days are still counted.")
+        }
+
+        QQC2.ComboBox {
             id: daysCombo
+            visible: !page.weekView
             Kirigami.FormData.label: i18n("Days with classes to show:")
             model: [i18n("Automatic"), "1", "2", "3", "4", "5"]
         }
         Hint {
-            visible: daysCombo.currentIndex === 0
+            visible: !page.weekView && daysCombo.currentIndex === 0
             text: !page.onDesktop && fitAllCheck.checked
                 ? i18n("Automatic shows up to five days, because the pop-up may grow to fit them.")
                 : i18n("Automatic shows two days, and more if they fit.")
@@ -54,6 +96,7 @@ KCM.SimpleKCM {
         }
         QQC2.CheckBox {
             id: ownLineCheck
+            visible: !page.weekView
             enabled: roomsCheck.checked
             text: i18n("On its own line, under the course")
         }
@@ -87,6 +130,7 @@ KCM.SimpleKCM {
         }
 
         RowLayout {
+            visible: !page.weekView
             Kirigami.FormData.label: i18n("Space between classes:")
             QQC2.Slider {
                 id: classSpacingSlider
@@ -99,6 +143,7 @@ KCM.SimpleKCM {
         }
 
         RowLayout {
+            visible: !page.weekView
             Kirigami.FormData.label: i18n("Extra space between days:")
             QQC2.Slider {
                 id: daySpacingSlider

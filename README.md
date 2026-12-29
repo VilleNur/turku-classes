@@ -61,8 +61,8 @@ Other calendar links should work too, if they are in the usual iCalendar (`.ics`
 
 This version has three parts, installed together:
 
-- **Tray icon:** counts down to the next class. Click it to see the coming days.
-- **Desktop widget:** the same list, always in view. Use either or both.
+- **Tray icon:** counts down to the next class. Click it to see the coming week.
+- **Desktop widget:** always in view, as a list of the next classes or as a week. Use either or both.
 - **Terminal command:** `todayclasses` prints today and the next day with classes. The project was first called
   TodayClasses, and the command kept that name.
 

@@ -12,11 +12,29 @@ Item {
     property bool far: false   // a week or more ahead
     property real zoom: 1
     property real timeWidth: 0
+    signal opened()
 
     implicitHeight: content.implicitHeight + Kirigami.Units.smallSpacing * 2
     Layout.fillWidth: true
 
     readonly property real progress: item.ongoing ? Math.min(1, Math.max(0, (root.nowTs - item.start_ts) / Math.max(1, item.end_ts - item.start_ts))) : 0
+
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: [item.title, item.start, item.room].filter(s => s !== "").join(", ")
+    Accessible.onPressAction: opened()
+    Keys.onReturnPressed: opened()
+    Keys.onEnterPressed: opened()
+    Keys.onSpacePressed: opened()
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.leftMargin: -Kirigami.Units.smallSpacing
+        anchors.rightMargin: -Kirigami.Units.smallSpacing
+        radius: Kirigami.Units.cornerRadius
+        visible: hover.hovered || row.activeFocus
+        color: root.tint(Kirigami.Theme.textColor, 0.07)
+    }
 
     // Gentle highlight behind the class that is on now.
     Rectangle {
@@ -114,6 +132,10 @@ Item {
 
     HoverHandler {
         id: hover
+        cursorShape: Qt.PointingHandCursor
+    }
+    TapHandler {
+        onTapped: row.opened()
     }
     PlasmaComponents3.ToolTip {
         visible: hover.hovered && text !== ""

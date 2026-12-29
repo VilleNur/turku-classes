@@ -20,6 +20,17 @@ PlasmoidItem {
     property real nowTs: Date.now() / 1000
     property real lastTick: Date.now() / 1000
 
+    // The week view: its days, how many days from today they begin, and the time now in minutes.
+    readonly property bool weekView: cfg.view === "week" || (cfg.view === "" && !onDesktop)
+    property var schedule: null
+    property int weekOffset: 0
+    readonly property real nowMinute: schedule && agenda ? schedule.now_min + (nowTs - agenda.now) / 60 : 0
+
+    function showWeek(offset) {
+        weekOffset = Math.max(0, offset);
+        poll(true);
+    }
+
     // Days with unfinished classes: every calendar's, and only the user's own.
     readonly property var allDays: unfinished(agenda && agenda.days, nowTs)
     readonly property var ownDays: unfinished(agenda && agenda.mine_days, nowTs)
@@ -126,7 +137,8 @@ PlasmoidItem {
 
     switchWidth: Kirigami.Units.gridUnit * 10
     switchHeight: Kirigami.Units.gridUnit * 8
-    preferredRepresentation: onDesktop ? fullRepresentation : compactRepresentation
+    // Only for the desktop: the system tray never opens a widget that asks for its icon here.
+    preferredRepresentation: onDesktop ? fullRepresentation : null
     compactRepresentation: CompactRepresentation {}
     fullRepresentation: FullRepresentation {}
 
@@ -180,7 +192,7 @@ PlasmoidItem {
     }
 
     function agendaArgs(offline) {
-        const a = ["agenda", "--json", "--days", "5"];
+        const a = ["agenda", "--json", "--days", "5", "--schedule", String(cfg.weekDays), "--from", String(weekOffset)];
         if (cfg.timezone && cfg.timezone.trim() !== "")
             a.push("--tz", cfg.timezone.trim());
         if (cfg.notifyEnabled && !offline)
@@ -194,6 +206,7 @@ PlasmoidItem {
 
     function poll(offline) {
         running += 1;
+        const offset = weekOffset;
         exec.run(agendaArgs(offline), (code, out, err) => {
             running -= 1;
             const r = Tools.parse(code, out, err);
@@ -202,6 +215,12 @@ PlasmoidItem {
             } else {
                 errorText = "";
                 agenda = r.data;
+                const s = r.data.schedule;
+                if (s && schedule && s.today !== schedule.today && weekOffset > 0) {
+                    showWeek(0);   // a new day: begin from today again
+                } else if (s && offset === weekOffset) {
+                    schedule = s;   // not the answer to an earlier page
+                }
             }
             nowTs = Date.now() / 1000;
         });
@@ -254,11 +273,16 @@ PlasmoidItem {
         onTriggered: root.poll(false)
     }
 
-    onExpandedChanged: if (root.expanded) root.poll(true)
+    onExpandedChanged: {
+        if (!root.expanded)
+            root.weekOffset = 0;
+        root.poll(true);
+    }
 
     Connections {
         target: Plasmoid.configuration
         function onCoursesRevisionChanged() { root.poll(true); }
         function onTimezoneChanged() { root.poll(true); }
+        function onWeekDaysChanged() { root.poll(true); }
     }
 }

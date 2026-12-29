@@ -35,6 +35,9 @@ link, cache and hidden-course list.
 ## Using it
 
 - **Left-click** the tray icon to open the timetable. **Middle-click** refreshes it.
+- **List or week:** the button at the top changes between the next classes and a week. Each widget remembers its own choice; the
+  tray begins with the week, the desktop with the list. To see both at once, add the widget to the desktop twice.
+- **Click a class** to see its room, full address and description, such as the teacher. The texts can be copied.
 - **Hover** over the icon to see the current or next class, its room, and the class after it.
 - **Badge** on the icon: a countdown (`25m`) once the next class is within an
   hour, and `NOW` during a class. Set under *Appearance*, only in the tray widget's settings.
@@ -43,10 +46,21 @@ link, cache and hidden-course list.
 - **Timetable changes:** a notification when a class is moved, added, cancelled, removed or gets another
   room. Hidden courses stay quiet. `todayclasses changes` lists the last week. Both are set under *Notifications*, in each widget's own settings.
 - **Classes in progress** get a highlight and a progress bar. Cancelled
-  classes are struck through. Hover over a class to see the full room name and its description, such as the teacher.
+  classes are struck through. 
 - **Rooms** are shown in short: *Edu2* for *Edu2, Luentosali Edu2*, and *EDU_K1022 +1* for two rooms.
 - **Courses** (in Settings): untick a course to hide it from the agenda, tooltip and reminders. Only in that calendar: the
   same course in a partner's calendar stays.
+
+### The week
+
+The week begins from today and moves on every day, so it always shows what is ahead. Set under *Appearance*:
+
+- **Days:** 1 to 7, weekends included.
+- **Free weekend days:** a thin line, like other days, or hidden. A Saturday or Sunday with a class is always shown.
+
+The arrows go to later days and back. When there are no classes, it tells when the next one is, with a button that goes there.
+Today's finished classes stay, but fainter, and a red line shows the time now. The days are columns, or below each other
+in a narrow widget: make it wider for columns. The tray's pop-up can be made larger by dragging its edge, but its size is shared by all tray icons.
 
 ### Several calendars
 
@@ -160,5 +174,5 @@ Removing or replacing a calendar also deletes its saved timetable and notices. M
 
 ## Development
 
-`plasmawindowed fi.todayclasses` shows the widget in a window. The program, its tests and how to try it with made-up data
+`plasmawindowed fi.todayclasses` shows the widget in a window, and `qmltestrunner -input tests` tests the week's calculations. The program, its tests and how to try it with made-up data
 are in [core/](../core/README.md).
