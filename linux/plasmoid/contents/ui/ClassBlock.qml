@@ -106,6 +106,7 @@ Item {
     PlasmaComponents3.ToolTip {
         visible: hover.hovered
         text: [block.item.title + (block.item.cancelled ? "  " + i18n("(cancelled)") : ""), block.time, block.item.room].filter(s => s !== "").join("\n")
+        textFormat: Text.PlainText   // names come from outside
         delay: Kirigami.Units.toolTipDelay
     }
 }

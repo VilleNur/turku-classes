@@ -16,6 +16,7 @@ Rectangle {
     PlasmaComponents3.ToolTip {
         visible: hover.hovered
         text: i18n("%1 %2: no classes", line.day.weekday, Tools.shortDate(line.day.date))
+        textFormat: Text.PlainText
         delay: Kirigami.Units.toolTipDelay
     }
 }

@@ -274,55 +274,55 @@ ColumnLayout {
                 Repeater {
                     model: week.columns ? [] : week.days
                     delegate: RowLayout {
-                        id: day
+                        id: dayRow
                         required property var modelData
                         required property int index
                         Layout.fillWidth: true
                         spacing: Kirigami.Units.smallSpacing
 
                         WeekendLine {
-                            visible: day.modelData.line
+                            visible: dayRow.modelData.line
                             Layout.fillWidth: true
                             implicitHeight: week.lineSize
-                            day: day.modelData
+                            day: dayRow.modelData
                         }
                         ColumnLayout {
-                            visible: !day.modelData.line
+                            visible: !dayRow.modelData.line
                             Layout.preferredWidth: Kirigami.Units.gridUnit * 3 * week.zoom
                             Layout.alignment: Qt.AlignTop
                             spacing: 0
                             PlasmaComponents3.Label {
-                                text: week.dayName(day.modelData)
+                                text: week.dayName(dayRow.modelData)
                                 font.bold: true
                                 font.pointSize: Kirigami.Theme.defaultFont.pointSize * week.zoom
-                                color: day.modelData.days_away === 0 ? root.accentColor : Kirigami.Theme.textColor
+                                color: dayRow.modelData.days_away === 0 ? root.accentColor : Kirigami.Theme.textColor
                             }
                             PlasmaComponents3.Label {
-                                text: Tools.shortDate(day.modelData.date)
+                                text: Tools.shortDate(dayRow.modelData.date)
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize * week.zoom
                                 color: Kirigami.Theme.disabledTextColor
                             }
                         }
                         ColumnLayout {
-                            visible: !day.modelData.line
+                            visible: !dayRow.modelData.line
                             Layout.fillWidth: true
-                            Layout.alignment: day.modelData.items.length > 0 ? Qt.AlignTop : Qt.AlignVCenter
+                            Layout.alignment: dayRow.modelData.items.length > 0 ? Qt.AlignTop : Qt.AlignVCenter
                             spacing: 2
                             PlasmaComponents3.Label {
-                                visible: day.modelData.items.length === 0
+                                visible: dayRow.modelData.items.length === 0
                                 text: i18n("No classes")
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize * week.zoom
                                 color: Kirigami.Theme.disabledTextColor
                             }
                             Repeater {
-                                model: day.modelData.items
+                                model: dayRow.modelData.items
                                 delegate: ClassBlock {
                                     required property var modelData
                                     item: modelData
                                     zoom: week.zoom
                                     showTime: true
                                     Layout.fillWidth: true
-                                    onOpened: week.opened(item, day.modelData)
+                                    onOpened: week.opened(item, dayRow.modelData)
                                 }
                             }
                         }

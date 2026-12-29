@@ -85,7 +85,7 @@ pub struct ScheduleDay {
     pub items: Vec<Slot>,
 }
 
-/// The next day with classes after the days shown.
+/// The next day with classes, other than cancelled ones, after the days shown.
 #[derive(Debug, Serialize)]
 pub struct Later {
     pub date: String,
@@ -259,6 +259,9 @@ pub fn build_schedule(sources: &[Source], now: DateTime<Utc>, tz: Tz, from: i64,
         for o in source.occurrences.iter().filter(|o| !source.hidden.contains(&o.title)) {
             let (start, end) = dates(o, tz);
             if start >= after {
+                if o.cancelled {
+                    continue;
+                }
                 later = Some(later.map_or(start, |d| d.min(start)));
             } else if end >= first {
                 let item = item_of(source, o, now.timestamp(), tz);
@@ -433,6 +436,7 @@ mod tests {
             timed("Night", "2026-12-17 22:00", "2026-12-18 02:00"),
             timed("Until midnight", "2026-12-20 20:00", "2026-12-21 00:00"),
             timed("Hidden", "2026-12-23 08:00", "2026-12-23 10:00"),
+            Occurrence { cancelled: true, ..timed("Cancelled", "2026-12-28 08:00", "2026-12-28 10:00") },
             timed("Far", "2027-01-15 10:15", "2027-01-15 12:00"),
             fair,
         ];
@@ -452,7 +456,7 @@ mod tests {
             vec![],
             vec![],
         ]);
-        let later = s.later.unwrap(); // not the hidden one
+        let later = s.later.unwrap(); // neither the hidden one nor the cancelled one
         assert_eq!((later.date.as_str(), later.weekday.as_str(), later.days_away), ("2027-01-15", "Friday", 30));
 
         let s = build_schedule(&sources, now, tz, 30, 1);
