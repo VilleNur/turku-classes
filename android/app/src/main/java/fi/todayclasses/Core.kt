@@ -49,6 +49,18 @@ data class HiddenEntry(
         else listOf(day, if (allDay) "All day" else "$start–$end", room).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 }
+/** A class in the week view. [from] and [to] are minutes from midnight of its day. */
+data class Slot(val item: Item, val from: Int, val to: Int)
+data class WeekDay(val date: String, val weekday: String, val label: String, val daysAway: Int, val weekend: Boolean, val slots: List<Slot>) {
+    val name get() = if (daysAway == 0) "Today" else weekday.take(3)
+    /** "2027-01-15" as "15.01." */
+    val shortDate get() = Week.shortDate(date)
+    val heading get() = "$label · $shortDate${date.take(4)}"
+}
+/** The first day with a class after a week. */
+data class Later(val date: String, val weekday: String, val daysAway: Int)
+/** Some days in a row, empty ones too. [now] is the minute of today. */
+data class WeekPage(val now: Int, val days: List<WeekDay>, val later: Later?)
 data class Offering(val id: String, val code: String, val name: String, val university: String, val upcoming: Int)
 /** A saved link, or the courses added by hand (id "added"). The link itself is never read back. */
 data class Calendar(
@@ -121,6 +133,23 @@ object Core {
     }
     /** The saved timetable with the hidden classes in its days. Only for the list in the app: the widget and the reminders never get it. */
     suspend fun loadWithHidden(ctx: Context): Agenda = run(ctx, "agenda", "--offline", "--hidden", offline = true, read = ::agendaOf)
+    /** [days] days of the saved timetable, from [from] days after today. */
+    suspend fun loadWeek(ctx: Context, from: Int, days: Int, hidden: Boolean): WeekPage {
+        val args = listOf("agenda", "--offline", "--days", "1", "--schedule", "$days", "--from", "$from") + if (hidden) listOf("--hidden") else emptyList()
+        return run(ctx, *args.toTypedArray(), offline = true) { j ->
+            val s = j.getJSONObject("schedule")
+            WeekPage(
+                s.getInt("now_min"),
+                s.getJSONArray("days").map { d ->
+                    WeekDay(
+                        d.getString("date"), d.getString("weekday"), d.getString("label"), d.getInt("days_away"), d.getBoolean("weekend"),
+                        d.getJSONArray("items").map { Slot(item(it), it.getInt("from_min"), it.getInt("to_min")) },
+                    )
+                },
+                s.optJSONObject("later")?.let { Later(it.getString("date"), it.getString("weekday"), it.getInt("days_away")) },
+            )
+        }
+    }
     private fun agendaOf(j: JSONObject): Agenda {
         val st = j.getJSONObject("status")
         return Agenda(

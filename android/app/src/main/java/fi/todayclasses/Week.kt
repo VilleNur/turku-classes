@@ -1,0 +1,248 @@
+package fi.todayclasses
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
+import kotlin.math.max
+import kotlin.math.min
+
+/** Settings and calculations of the week view; the same rules as in the Plasma widget. */
+object Week {
+    const val LINE = "line"
+    const val SHOW = "show"
+    const val HIDE = "hide"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("week", Context.MODE_PRIVATE)
+    /** Whether the app shows the week and not the list. */
+    fun on(ctx: Context) = prefs(ctx).getBoolean("on", false)
+    fun days(ctx: Context) = prefs(ctx).getInt("days", 7).coerceIn(1, 7)
+    /** A weekend day without classes: [LINE], [SHOW] or [HIDE]. */
+    fun weekend(ctx: Context) = prefs(ctx).getString("weekend", LINE)!!
+    fun setOn(ctx: Context, on: Boolean) = prefs(ctx).edit { putBoolean("on", on) }
+    fun setDays(ctx: Context, days: Int) = prefs(ctx).edit { putInt("days", days) }
+    fun setWeekend(ctx: Context, weekend: String) = prefs(ctx).edit { putString("weekend", weekend) }
+
+    fun shortDate(iso: String) = iso.split("-").let { "${it[2]}.${it[1]}." }
+
+    /** The days to draw, each with whether it is only a thin line. One that has a class is always a whole day. */
+    fun shown(days: List<WeekDay>, weekend: String): List<Pair<WeekDay, Boolean>> =
+        days.map { it to (it.weekend && it.slots.isEmpty() && weekend != SHOW) }.filter { (_, line) -> !line || weekend != HIDE }
+
+    /** The hours that are needed, whole ones and at least four. */
+    fun hours(days: List<WeekDay>): IntRange {
+        val timed = days.flatMap { it.slots }.filter { !it.item.allDay }
+        if (timed.isEmpty()) return 8..16
+        val from = timed.minOf { it.from / 60 }
+        val to = min(24, max(timed.maxOf { (it.to + 59) / 60 }, from + 4))
+        return min(from, to - 4)..to
+    }
+
+    /** Classes at the same time go side by side: each gets its lane and how many there are. */
+    fun lanes(slots: List<Slot>): List<Triple<Slot, Int, Int>> {
+        val out = mutableListOf<Triple<Slot, Int, Int>>()
+        val group = mutableListOf<Pair<Slot, Int>>()
+        val ends = mutableListOf<Int>()
+        fun close() {
+            group.mapTo(out) { (s, lane) -> Triple(s, lane, ends.size) }
+            group.clear()
+            ends.clear()
+        }
+        for (s in slots.filter { !it.item.allDay }.sortedWith(compareBy({ it.from }, { -it.to }))) {
+            if (ends.all { it <= s.from }) close()
+            val end = max(s.to, s.from + 15)
+            val lane = ends.indexOfFirst { it <= s.from }
+            if (lane < 0) ends += end else ends[lane] = end
+            group += s to if (lane < 0) ends.lastIndex else lane
+        }
+        close()
+        return out
+    }
+}
+
+/** The dates of a page, with buttons for what a swipe also does. */
+@Composable
+internal fun WeekNav(page: Int, last: Boolean, week: WeekPage?, go: (Int) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    IconButton({ go(page - 1) }, enabled = page > 0) { Icon(painterResource(R.drawable.ic_earlier), "Earlier days") }
+    IconButton({ go(page + 1) }, enabled = !last) { Icon(painterResource(R.drawable.ic_later), "Later days") }
+    val dates = week?.days.orEmpty().let { d -> if (d.isEmpty()) "" else listOf(d.first().shortDate, d.last().shortDate).distinct().joinToString("–") }
+    Text(dates, Modifier.padding(horizontal = 8.dp), color = if (page > 0) dayColor(true) else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+    if (page > 0) TextButton({ go(0) }) { Text("Today") }
+}
+
+/** Some days as columns with hours, or below each other when there is no room for columns. */
+@Composable
+internal fun WeekDays(week: WeekPage, weekend: String, open: (Item) -> Unit, goTo: (daysAway: Int) -> Unit) {
+    if (week.days.all { it.slots.isEmpty() }) return NoClasses(week, goTo)
+    val days = Week.shown(week.days, weekend)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val hours = with(LocalDensity.current) { 12.sp.toDp() } * 2
+        val whole = days.count { !it.second }
+        val needed = with(LocalDensity.current) { 12.sp.toDp() } * 6   // for one day
+        if ((maxWidth - 24.dp - hours - LINE_ROOM * (days.size - whole)) / whole >= needed) Columns(week, days, hours, open) else Rows(days, open)
+    }
+}
+
+private val LINE_ROOM = 5.dp
+
+@Composable
+private fun NoClasses(week: WeekPage, goTo: (Int) -> Unit) {
+    val away = week.days.first().daysAway > 0
+    val title = when { away -> "No classes on these days"; week.days.size == 1 -> "No classes today"; else -> "No classes in the next ${week.days.size} days" }
+    val l = week.later ?: return Message(title, "Nothing after them either.")
+    val day = "${l.weekday} ${Week.shortDate(l.date)}"
+    Message(title, if (l.daysAway == 1) "Next: $day, tomorrow." else "Next: $day, in ${l.daysAway} days.") { Button({ goTo(l.daysAway) }) { Text("Show those days") } }
+}
+
+@Composable
+private fun DayName(d: WeekDay, modifier: Modifier = Modifier) = Column(modifier) {
+    val c = MaterialTheme.colorScheme
+    Text(d.name, color = if (d.daysAway == 0) c.primary else c.onSurface, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+    Text(d.shortDate, color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+}
+
+/** A weekend day without classes. */
+@Composable
+private fun FreeLine(d: WeekDay, modifier: Modifier) =
+    Box(modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)).semantics { contentDescription = "${d.weekday} ${d.shortDate}: no classes" })
+
+@Composable
+private fun Rows(days: List<Pair<WeekDay, Boolean>>, open: (Item) -> Unit) =
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 32.dp), Arrangement.spacedBy(10.dp)) {
+        days.forEach { (d, line) ->
+            if (line) FreeLine(d, Modifier.fillMaxWidth().height(3.dp))
+            else Row(verticalAlignment = if (d.slots.isEmpty()) Alignment.CenterVertically else Alignment.Top) {
+                DayName(d, Modifier.width(with(LocalDensity.current) { 14.sp.toDp() } * 4))
+                Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+                    if (d.slots.isEmpty()) Text("No classes", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    d.slots.forEach { ClassBlock(it.item, Modifier.fillMaxWidth()) { open(it.item) } }
+                }
+            }
+        }
+    }
+
+@Composable
+private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, hourWidth: Dp, open: (Item) -> Unit) = Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp)) {
+    val gap = Arrangement.spacedBy(3.dp)
+    val line = 2.dp
+    val textHeight = with(LocalDensity.current) { 16.sp.toDp() }
+    Row(Modifier.fillMaxWidth().padding(start = hourWidth, bottom = 4.dp), gap) {
+        days.forEach { (d, thin) ->
+            if (thin) Spacer(Modifier.width(line))
+            else Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                DayName(d)
+                d.slots.filter { it.item.allDay }.forEach { ClassBlock(it.item, Modifier.fillMaxWidth().height(textHeight + 4.dp), lines = 1) { open(it.item) } }
+            }
+        }
+    }
+    val hours = Week.hours(days.map { it.first })
+    val count = hours.last - hours.first
+    val c = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        // All of the day when it fits, but never less than what a one-hour class needs for its name and room.
+        val hour = maxOf(textHeight * 2 + 6.dp, (maxHeight - 8.dp) / count)
+        fun at(minute: Int) = hour * ((minute - hours.first * 60) / 60f)
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 8.dp).height(hour * count + 1.dp)) {
+            for (h in 0..count) {
+                Box(Modifier.offset(y = hour * h).padding(start = hourWidth).fillMaxWidth().height(1.dp).background(c.onSurface.copy(alpha = 0.12f)))
+                if (h < count) Text("${hours.first + h}", Modifier.offset(y = hour * h).width(hourWidth - 6.dp), color = c.onSurfaceVariant, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+            Row(Modifier.fillMaxSize().padding(start = hourWidth), gap) {
+                days.forEach { (d, thin) ->
+                    if (thin) FreeLine(d, Modifier.width(line).fillMaxHeight())
+                    else BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                        Week.lanes(d.slots).forEach { (s, lane, lanes) ->
+                            val height = maxOf(at(s.to) - at(s.from) - 1.dp, textHeight + 4.dp)
+                            val width = maxWidth / lanes
+                            ClassBlock(
+                                s.item, Modifier.offset(width * lane, at(s.from) + 1.dp).size(width - if (lane < lanes - 1) 1.dp else 0.dp, height),
+                                lines = max(1, ((height - 4.dp) / textHeight).toInt()),
+                            ) { open(s.item) }
+                        }
+                        if (d.daysAway == 0 && week.now in hours.first * 60..hours.last * 60)
+                            Box(Modifier.offset(y = at(week.now) - 1.dp).fillMaxWidth().height(2.dp).background(c.error))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One class. [lines]: how many fit in the height that [modifier] sets; without it the time is shown and the height is free. Finished and others' classes are lighter. */
+@Composable
+private fun ClassBlock(i: Item, modifier: Modifier, lines: Int? = null, open: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val finished = i.endTs <= System.currentTimeMillis() / 1000
+    val on = i.ongoing && !i.cancelled && !i.allDay
+    val colours = if (i.cancelled) emptyList() else i.colours.mapNotNull { calendarColour(it) }
+    val colour = if (i.cancelled) c.outline else colours.firstOrNull() ?: c.primary
+    val time = if (i.allDay) "All day" else "${i.start}–${i.end}"
+    val small = MaterialTheme.typography.labelMedium
+    val shape = RoundedCornerShape(4.dp)
+    val room = i.room.isNotEmpty() && (lines == null || lines > 1)
+    val below = listOf(if (lines == null) time else "", if (room) i.room else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+    // Not see-through: a line of the hours behind the text would look like a cancelled class.
+    var m = modifier.clip(shape).background(c.surface).alpha(if (i.hidden) 0.4f else if (finished) 0.45f else if (i.mine) 1f else 0.65f)
+        .background(colour.copy(alpha = if (on || i.important) 0.28f else 0.15f))
+    if (i.important || on) m = m.border(if (i.important) 2.dp else 1.dp, colour, shape)
+    // Read aloud as a whole, with the time also when it is only seen from the place.
+    val said = listOf(if (i.hidden) "Hidden" else "", if (i.important) "Important" else "", i.title, if (i.cancelled) "cancelled" else "", time, i.room, if (i.change.isNotEmpty()) "Changed in the last week" else "")
+    m = m.clickable(onClickLabel = "Details", onClick = open).semantics(mergeDescendants = true) { contentDescription = said.filter { it.isNotEmpty() }.joinToString(", ") }
+    Row(if (lines == null) m.height(IntrinsicSize.Min) else m) {
+        Column(Modifier.width(3.dp).fillMaxHeight()) { colours.ifEmpty { listOf(colour) }.forEach { Box(Modifier.weight(1f).fillMaxWidth().background(it)) } }
+        Column(Modifier.weight(1f).padding(horizontal = 5.dp, vertical = if (lines == null) 5.dp else 2.dp)) {
+            Text(
+                i.starred, fontWeight = FontWeight.Bold, style = if (lines == null) MaterialTheme.typography.bodyMedium else small, overflow = TextOverflow.Ellipsis,
+                textDecoration = if (i.cancelled) TextDecoration.LineThrough else null,
+                maxLines = if (lines == null) 2 else max(1, lines - (if (room) 1 else 0) - if (lines > 3) 1 else 0),
+            )
+            if (below.isNotEmpty()) Text(below, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (lines != null && lines > 3) Text(time, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (i.change.isNotEmpty()) Box(Modifier.padding(4.dp).size(7.dp).clip(CircleShape).background(if (isSystemInDarkTheme()) ChangeDark else ChangeLight))
+    }
+}

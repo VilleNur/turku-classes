@@ -41,10 +41,10 @@ import kotlinx.coroutines.launch
 /** Everything that is known about one class, and what can be done to it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ClassDetails(d: Day, i: Item, several: Boolean, close: () -> Unit, mark: () -> Unit, hideClass: () -> Unit, hideCourse: () -> Unit) {
+internal fun ClassDetails(day: String, i: Item, several: Boolean, close: () -> Unit, mark: () -> Unit, hideClass: () -> Unit, hideCourse: () -> Unit) {
     val facts = listOf(
         "Changed in the last week" to i.change,
-        "Day" to d.heading,
+        "Day" to day,
         "Time" to if (i.allDay) "All day" else "${i.start}–${i.end}",
         "Room" to i.room,
         "Place" to if (i.location != i.room) i.location else "",
