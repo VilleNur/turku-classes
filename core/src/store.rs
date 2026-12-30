@@ -29,6 +29,8 @@ pub const REFRESH_EVERY: i64 = 15 * 60;
 pub const RETRY_AFTER: i64 = 60;
 /// A calendar that suddenly has no classes is believed after this long.
 const BELIEVE_EMPTY_AFTER: i64 = 24 * 3600;
+/// A hidden course without classes to come is forgotten after this long. Until then it stays hidden if its classes come back.
+const FORGET_HIDDEN_AFTER: i64 = 7 * 86400;
 const LOOKAHEAD_DAYS: i64 = 200;
 const MAX_CALENDAR: u64 = 32 * 1024 * 1024;
 
@@ -203,6 +205,25 @@ pub struct Cache {
     pub tz: String,
     #[serde(default)]
     pub occurrences: Vec<Occurrence>,
+    /// Since when a hidden course has had no classes to come.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    hidden_gone: BTreeMap<String, i64>,
+}
+
+impl Cache {
+    /// The hidden courses to forget, after an update at `now`. One that failed or lost something tells nothing about them.
+    fn long_gone(&mut self, hidden: &BTreeSet<String>, tz: Tz, now: i64) -> Vec<String> {
+        if self.status.last_error.is_some() || self.status.warning.is_some() || self.status.last_success.is_none_or(|t| t < now) {
+            return Vec::new();
+        }
+        let ahead: BTreeSet<&str> = self.occurrences.iter().filter(|o| o.bounds(tz).1 > now).map(|o| o.title.as_str()).collect();
+        let before = std::mem::take(&mut self.hidden_gone);
+        let gone = hidden.iter().filter(|t| !ahead.contains(t.as_str())).map(|t| (t.clone(), before.get(t).copied().unwrap_or(now)));
+        let (old, waiting) = gone.partition(|(_, since)| now - since >= FORGET_HIDDEN_AFTER);
+        self.hidden_gone = waiting;
+        let old: BTreeMap<String, i64> = old;
+        old.into_keys().collect()
+    }
 }
 
 pub fn fingerprint(url: &str) -> u64 {
@@ -560,6 +581,10 @@ pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, force: bool) -> Vec<Cache> {
             .collect();
         running.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
+    let mut forget: Vec<(&str, Vec<String>)> = cfg.calendars.iter().zip(&mut caches).map(|(c, k)| (c.id.as_str(), k.long_gone(hidden.get(&c.id).unwrap_or(&none), tz, now))).collect();
+    // An added course is deleted after its last class and doesn't come back by itself.
+    let added: BTreeSet<String> = added::load(p).into_iter().map(|c| c.title).collect();
+    forget.push((calendars::ADDED, hidden.get(calendars::ADDED).unwrap_or(&none).difference(&added).cloned().collect()));
     let all_changed = changed.clone();
     changed.retain(|x| cfg.calendars.iter().any(|c| c.mine && c.id == x.calendar));
     // The settings may have changed meanwhile: what was removed isn't saved again.
@@ -575,6 +600,10 @@ pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, force: bool) -> Vec<Cache> {
         // Keep the downloaded timetables for this run even if they cannot be saved.
         caches.iter_mut().for_each(|c| c.status.last_error = Some(e.clone()));
     } else {
+        if forget.iter().any(|(_, titles)| !titles.is_empty()) {
+            // Not worth an error: the next update tries again.
+            let _ = change_hidden(p, |hidden| forget.iter().for_each(|(id, titles)| if let Some(list) = hidden.get_mut(*id) { list.retain(|t| !titles.contains(t)) }));
+        }
         marks::follow(p, &all_changed);
         changes::record(p, changed, now);
     }
@@ -664,6 +693,46 @@ mod tests {
         assert_eq!(get(empty, false), (0, false)); // empty for a day: true
         get(&good, false);
         assert_eq!(get(empty, true), (0, false)); // refreshed by hand
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn hidden_courses_without_classes_are_forgotten() {
+        let dir = std::env::temp_dir().join(format!("todayclasses-hidden-gone-{}", std::process::id()));
+        let p = Paths { config: dir.clone(), data: dir.clone(), cache: dir.clone() };
+        fs::create_dir_all(&dir).unwrap();
+        let feed = dir.join("feed.ics");
+        let cfg = Config { calendars: vec![calendars::new(&[], &Look::default(), &format!("file://{}", feed.display()))], ..Config::default() };
+        cfg.save(&p).unwrap();
+        let id = cfg.calendars[0].id.clone();
+        let day = |n| (Utc::now() + Duration::days(n)).format("%Y%m%dT100000Z").to_string();
+        let event = |title: &str, day: String| format!("BEGIN:VEVENT\r\nUID:{title}\r\nSUMMARY:{title}\r\nDTSTART:{day}\r\nDURATION:PT1H\r\nEND:VEVENT\r\n");
+        let feed_of = |events: &[String]| format!("BEGIN:VCALENDAR\r\n{}END:VCALENDAR\r\n", events.concat());
+        // Updates after `days` more days, and tells what is still hidden in the calendar.
+        let get = |text: &str, days: i64| {
+            fs::write(&feed, text).unwrap();
+            let mut saved = Saved { calendars: load_all(&p, &cfg) };
+            saved.calendars[0].hidden_gone.values_mut().for_each(|t| *t -= days * 86400);
+            saved.save(&p).unwrap();
+            refresh(&p, &cfg, Tz::UTC, true);
+            load_hidden(&p)[&id].iter().cloned().collect::<Vec<_>>().join(" ")
+        };
+        let names = |list: &[&str]| list.iter().map(|t| t.to_string()).collect::<BTreeSet<_>>();
+        save_hidden(&p, &[(id.clone(), names(&["Ahead", "Gone"])), ("added".into(), names(&["Gone"]))].into()).unwrap();
+        let other = event("Other", day(2));
+        let without = feed_of(&[event("Ahead", day(3)), other.clone()]);
+        let with = feed_of(&[event("Ahead", day(3)), event("Gone", day(4)), other.clone()]);
+        assert_eq!(get(&without, 0), "Ahead Gone");
+        assert!(load_hidden(&p)["added"].is_empty());
+        assert_eq!(get(&without, 6), "Ahead Gone");
+        assert_eq!(get(&with, 0), "Ahead Gone"); // back again: the week starts over
+        assert_eq!(get(&without, 6), "Ahead Gone");
+        // However long the calendar can't be read, nothing is forgotten.
+        assert_eq!(get("<html>", 30), "Ahead Gone");
+        assert_eq!(get(&with, 0), "Ahead Gone");
+        assert_eq!(get(&without, 0), "Ahead Gone");
+        assert_eq!(get(&without, 7), "Ahead");
+        assert!(load_all(&p, &cfg)[0].hidden_gone.is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
 

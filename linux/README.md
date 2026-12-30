@@ -58,7 +58,7 @@ link, cache and hidden-course list.
   classes are struck through. 
 - **Rooms** are shown in short: *Edu2* for *Edu2, Luentosali Edu2*, and *EDU_K1022 +1* for two rooms.
 - **Courses** (in Settings > Timetable): untick a course to hide it from the agenda, tooltip and reminders. Only in that calendar: the
-  same course in a partner's calendar stays.
+  same course in a partner's calendar stays. A hidden course is forgotten when it has had no classes to come for 7 days.
 
 ### The week
 
