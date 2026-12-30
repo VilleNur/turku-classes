@@ -116,6 +116,7 @@ struct HiddenIn {
 #[derive(Debug, Default, PartialEq)]
 pub struct Imported {
     pub added: usize,
+    /// Hidden courses that have classes to come here. The others are only remembered, and would be looked for in vain.
     pub hidden: usize,
     /// Single classes.
     pub hidden_classes: usize,
@@ -126,10 +127,13 @@ pub struct Imported {
 
 impl Imported {
     pub fn text(&self) -> String {
-        let n = |n: usize| if n == 1 { "1 course".to_string() } else { format!("{n} courses") };
-        let mut out = format!("{} added or updated, {} hidden", n(self.added), n(self.hidden));
-        for (n, what) in [(self.hidden_classes, "hidden"), (self.important, "marked as important")].into_iter().filter(|(n, _)| *n > 0) {
-            out += &format!(", {n} {} {what}", if n == 1 { "class" } else { "classes" });
+        let n = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let mut out = format!("{} added or updated", n(self.added, "course", "courses"));
+        if self.hidden > 0 {
+            out += &format!(", {} hidden", n(self.hidden, "course", "courses"));
+        }
+        for (count, what) in [(self.hidden_classes, "hidden"), (self.important, "marked as important")].into_iter().filter(|(n, _)| *n > 0) {
+            out += &format!(", {} {what}", n(count, "class", "classes"));
         }
         out += ", as on the other device.";
         if !self.unknown.is_empty() {
@@ -240,7 +244,14 @@ pub fn import(p: &Paths, text: &str, now: i64) -> Result<Imported, String> {
         }
     }
     lists.push((calendars::ADDED.into(), code.hidden_added));
-    done.hidden = lists.iter().flat_map(|(_, titles)| titles).collect::<BTreeSet<_>>().len();
+    let tz = store::pick_tz(None, &cfg)?;
+    let caches = store::load_all(p, &cfg);
+    let ahead = |id: &str, title: &str| {
+        let calendar = cfg.calendars.iter().zip(&caches).filter(|(c, _)| c.id == id).flat_map(|(_, k)| &k.occurrences);
+        calendar.into_iter().any(|o| o.title == title && o.bounds(tz).1 > now)
+            || id == calendars::ADDED && coming.iter().chain(&added::load(p)).any(|c| c.title == title && c.remaining(now) > 0)
+    };
+    done.hidden = lists.iter().flat_map(|(id, titles)| titles.iter().filter(|t| ahead(id, t))).collect::<BTreeSet<_>>().len();
     // Marks have no calendar: those of the courses taken over here are replaced, and those of
     // calendars that are only shown stay as they are, like the marks of courses only this device has.
     let mut taken = titles_in(p, &cfg, |c| lists.iter().any(|(id, _)| *id == c.id));
@@ -303,7 +314,7 @@ mod tests {
         let code = export(&a, 1000).unwrap();
         assert!(!json(&code).contains("secret") && !json(&code).contains("Partner"));
         let (start, end) = code.split_at(30);
-        assert_eq!(import(&b, &format!("  {start}\n{end}\n"), 1000), Ok(Imported { added: 2, hidden: 1, ..Imported::default() }));
+        assert_eq!(import(&b, &format!("  {start}\n{end}\n"), 1000), Ok(Imported { added: 2, ..Imported::default() }));
         let mut ids: Vec<_> = added::load(&b).into_iter().map(|c| (c.id.clone(), c.last_end())).collect();
         ids.sort();
         assert_eq!(ids, [("p-1".to_string(), 2000), ("p-2".into(), 2000), ("p-3".into(), 2000)]);
@@ -336,7 +347,7 @@ mod tests {
         let hidden = |p: &Paths| store::load_hidden(p).into_iter().filter(|(_, t)| !t.is_empty()).map(|(id, t)| format!("{id}:{}", t.into_iter().collect::<String>())).collect::<Vec<_>>().join(" ");
         // The same calendars in another order: "Seminar" stays visible in the others.
         let b = device("b", &[("1", "AMK 2", "t.fi", true), ("2", "UTU", "u.fi", true), ("5", "AMK", "t.fi", true)], &[("5", "Before")]);
-        assert_eq!(import(&b, &code, 1).unwrap(), Imported { added: 0, hidden: 3, ..Imported::default() });
+        assert_eq!(import(&b, &code, 1).unwrap(), Imported::default());
         assert_eq!(hidden(&b), "1:Lab 2:Seminar added:Extra");
         // Renamed: the only one from its server is known, but not which of two.
         let c = device("c", &[("1", "Mine", "u.fi", true), ("2", "X", "t.fi", true), ("3", "Y", "t.fi", true), ("4", "Partner", "u.fi", false)], &[("2", "Keep"), ("4", "Theirs")]);
@@ -387,8 +398,13 @@ mod tests {
         let mut other: serde_json::Value = serde_json::from_str(&json(&code)).unwrap();
         let done = import(&b, &code, now).unwrap();
         assert_eq!((done.important, done.hidden_classes), (1, 1));
-        assert_eq!(done.text(), "0 courses added or updated, 0 courses hidden, 1 class hidden, 1 class marked as important, as on the other device.");
+        assert_eq!(done.text(), "0 courses added or updated, 1 class hidden, 1 class marked as important, as on the other device.");
         assert_eq!((seen(&b, marks::IMPORTANT), seen(&b, marks::HIDDEN)), ("Algebra+100 Physics 2+300".into(), "Only here+300 Physics+200".into()));
+        // A course without classes to come stays hidden, but isn't counted: there is nothing to see of it.
+        store::save_hidden(&a, &[("1".to_string(), Titles::from(["Physics".into(), "Long gone".into()])), ("added".into(), Titles::from(["Long gone".into()]))].into()).unwrap();
+        let hiding = import(&b, &export(&a, now).unwrap(), now).unwrap();
+        assert!(hiding.hidden == 1 && hiding.text().starts_with("0 courses added or updated, 1 course hidden, "));
+        assert!(store::load_hidden(&b)["1"].contains("Long gone"));
         // A code can't mark what this device only shows, or bring old marks back.
         for (title, start) in [("Dance", now + 1), ("Algebra", now - marks::KEEP)] {
             other["important"] = serde_json::json!([{ "title": title, "start": start }]);
