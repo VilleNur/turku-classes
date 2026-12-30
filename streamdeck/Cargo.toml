@@ -15,7 +15,7 @@ path = "src/main.rs"
 # The core that Ville's OpenDeck plugins share. Cargo downloads exactly this version of it.
 deck-sdk = { git = "https://github.com/VilleNur/Ville-opendeck-plugins", rev = "e03c8d67422460a35fd6157eeadab7af164bf5d0" }
 serde_json = "1"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 
 [profile.release]
 opt-level = 3

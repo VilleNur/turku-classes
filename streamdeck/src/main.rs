@@ -16,6 +16,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use deck_sdk::{Deck, EventExt, svg_data_uri, xml_escape};
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 const ACTION: &str = "dev.deckplugins.nextclass.next";
@@ -185,7 +186,7 @@ fn source_signature() -> Vec<u128> {
                 .map_or(0, |d| d.as_nanos())
         })
         .collect();
-    sig.push(chrono::Datelike::num_days_from_ce(&chrono::Local::now().date_naive()) as u128);
+    sig.push(day_number(jiff::Timestamp::now().as_second(), TimeZone::system()).unwrap_or(0) as u128);
     sig
 }
 
@@ -412,6 +413,12 @@ fn shown_room(c: &Class, s: &Value) -> String {
     }
 }
 
+/// The calendar day of a moment, counted from 1970.
+fn day_number(ts: i64, tz: TimeZone) -> Option<i64> {
+    let day = jiff::Timestamp::from_second(ts).ok()?.to_zoned_datetime(tz).date();
+    Some(day.duration_since(jiff::civil::date(1970, 1, 1)).as_hours() / 24)
+}
+
 fn minutes_to(c: &Class, now: i64) -> i64 {
     (c.start_ts - now + 59) / 60
 }
@@ -423,8 +430,8 @@ fn reminder(c:&Class,s:&Value,now:i64)->Option<&'static str>{
     if s["classColors"]==false || now>=c.end_ts{return None}
     if now>=c.start_ts{return Some("ongoing")}
     if c.start_ts-now<=seconds(s,"lead",15) as i64*60{return Some("soon")}
-    let local=|t|chrono::DateTime::from_timestamp(t,0).map(|d|d.with_timezone(&chrono::Local).date_naive());
-    match (local(c.start_ts)?-local(now)?).num_days(){0=>Some("today"),1=>Some("tomorrow"),_=>None}
+    let day=|t|day_number(t,TimeZone::system());
+    match day(c.start_ts)?-day(now)?{0=>Some("today"),1=>Some("tomorrow"),_=>None}
 }
 /// The key pulses while a class is "starting soon" and the pulse option is on.
 fn pulses(c:&Class,s:&Value,now:i64)->bool{
@@ -1486,6 +1493,18 @@ mod tests {
         assert_eq!(send("keyUp", 0), (2, 0));
     }
 
+    #[test]
+    fn days_change_at_local_midnight() {
+        // Finland's rule: summer time from the last Sunday of March to that of October.
+        let day = |ts| day_number(ts, TimeZone::posix("EET-2EEST,M3.5.0/3,M10.5.0/4").unwrap()).unwrap();
+        // The midnights around 28.3.2027 and 31.10.2027, days of 23 and 25 hours.
+        for (midnight, hours) in [(1_806_184_800, 23), (1_824_930_000, 25)] {
+            assert_eq!(day(midnight) - day(midnight - 1), 1);
+            assert_eq!(day(midnight + hours * 3600 - 1), day(midnight));
+            assert_eq!(day(midnight + hours * 3600), day(midnight) + 1);
+        }
+        assert_eq!(day_number(i64::MAX, TimeZone::UTC), None);
+    }
     #[test]
     fn stale_badge_is_outside_the_logo() {
         let logo = idle_icon(44.0, 44.0, 56.0);
