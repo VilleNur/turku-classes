@@ -152,19 +152,24 @@ object Core {
     }
     private fun agendaOf(j: JSONObject): Agenda {
         val st = j.getJSONObject("status")
+        val courses = j.getJSONArray("courses").map {
+            Course(it.getString("title"), it.getString("calendar"), it.getString("calendar_name"), it.getBoolean("hidden"), it.getInt("sessions"), it.getString("origin"), it.text("added_id"))
+        }
+        // They are in no calendar, so their names say which ones they are, where a calendar has its server.
+        val separate = courses.filter { it.addedId != null }
         return Agenda(
             days = j.getJSONArray("days").map { d ->
                 Day(d.getString("heading"), d.getString("label"), d.getBoolean("far"), d.getJSONArray("items").map(::item))
             },
             mine = j.getJSONArray("mine_days").map { it.getJSONArray("items").map(::item) }.flatten(),
-            courses = j.getJSONArray("courses").map {
-                Course(it.getString("title"), it.getString("calendar"), it.getString("calendar_name"), it.getBoolean("hidden"), it.getInt("sessions"), it.getString("origin"), it.text("added_id"))
-            },
+            courses = courses,
             calendars = j.getJSONArray("calendars").map {
                 Calendar(it.getString("id"), it.getString("name"), it.getString("colour"), it.getBoolean("mine"), it.getString("host"), it.getInt("sessions"), it.text("last_error"), it.text("warning"))
             },
             maxCalendars = j.getInt("max_calendars"),
-            added = j.getJSONObject("added_look").let { Calendar("added", "Courses I added", it.getString("colour"), it.getBoolean("mine")) },
+            added = j.getJSONObject("added_look").let {
+                Calendar("added", "Courses added separately", it.getString("colour"), it.getBoolean("mine"), separate.joinToString { c -> c.title }, separate.sumOf { c -> c.sessions })
+            },
             lastSuccess = if (st.isNull("last_success")) null else st.getLong("last_success"),
             lastError = st.text("last_error"),
             warning = st.text("warning"),

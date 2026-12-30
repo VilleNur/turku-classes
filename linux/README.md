@@ -78,7 +78,7 @@ Settings > Timetable > **Add calendar…**, up to five. Each has a name, a colou
 - **Colour:** a bar beside its classes. A class that is in two calendars is shown once, with both colours.
 - **My classes:** reminders, change notices, the countdown and the tooltip use only these calendars. The others are just
   shown, in lighter text.
-- **Courses I added** has the same two choices, for example for courses you could take but haven't decided on.
+- **Courses added separately** are the ones you added with *Add course*. They have the same two choices, for example for courses you could take but haven't decided on.
 
 If one calendar can't be updated, the others still are, and the message says which one failed.
 

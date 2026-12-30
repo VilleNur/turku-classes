@@ -341,17 +341,33 @@ KCM.SimpleKCM {
                 }
             }
 
-            RowLayout {
+            // They are in no calendar, so their names say which ones they are.
+            ColumnLayout {
                 visible: page.severalSources && page.status.has_courses
-                QQC2.Label {
-                    text: i18n("Courses I added")
-                    font.bold: true
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 11
+                spacing: 0
+                RowLayout {
+                    QQC2.Label {
+                        text: i18n("Courses added separately")
+                        elide: Text.ElideRight
+                        font.bold: true
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 11
+                    }
+                    Look {
+                        calendarId: "added"
+                        colour: page.status ? page.status.added_look.colour : ""
+                        mine: !page.status || page.status.added_look.mine
+                    }
                 }
-                Look {
-                    calendarId: "added"
-                    colour: page.status ? page.status.added_look.colour : ""
-                    mine: !page.status || page.status.added_look.mine
+                QQC2.Label {
+                    readonly property var added: page.courses.filter(c => c.added_id)
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 26
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                    text: added.map(c => c.title).join(", ") + "  ·  "
+                        + i18np("%1 class ahead", "%1 classes ahead", added.reduce((n, c) => n + c.sessions, 0))
                 }
             }
             Hint {
