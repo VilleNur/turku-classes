@@ -60,10 +60,13 @@ object Week {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("week", Context.MODE_PRIVATE)
     /** Whether the app shows the week and not the list. */
     fun on(ctx: Context) = prefs(ctx).getBoolean("on", false)
+    /** Whether a phone on its side always shows the week. */
+    fun sideways(ctx: Context) = prefs(ctx).getBoolean("sideways", true)
     fun days(ctx: Context) = prefs(ctx).getInt("days", 7).coerceIn(1, 7)
     /** A weekend day without classes: [LINE], [SHOW] or [HIDE]. */
     fun weekend(ctx: Context) = prefs(ctx).getString("weekend", LINE)!!
     fun setOn(ctx: Context, on: Boolean) = prefs(ctx).edit { putBoolean("on", on) }
+    fun setSideways(ctx: Context, on: Boolean) = prefs(ctx).edit { putBoolean("sideways", on) }
     fun setDays(ctx: Context, days: Int) = prefs(ctx).edit { putInt("days", days) }
     fun setWeekend(ctx: Context, weekend: String) = prefs(ctx).edit { putString("weekend", weekend) }
 

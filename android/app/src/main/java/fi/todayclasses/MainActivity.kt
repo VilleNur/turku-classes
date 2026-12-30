@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -159,7 +160,18 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
-    var weekOn by remember { mutableStateOf(Week.on(ctx)) }
+    // On its side a phone has little height, so the dates go into the bar and the bar is lower.
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.let { it.width.toDp() to it.height.toDp() } }
+    val low = window.second < 480.dp
+    // Half of an upright screen is low too, but not wide.
+    val turned = low && window.first >= 600.dp && Week.sideways(ctx)
+    var chosen by remember { mutableStateOf(Week.on(ctx)) }
+    /** The list was asked for on a phone on its side. Forgotten when the phone is upright again. */
+    var listTurned by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(turned) { if (!turned) listTurned = false }
+    val weekOn = if (turned) !listTurned else chosen
+    // Here and not in the list, so that it stays in its place while the week is shown.
+    val listState = rememberLazyListState()
     val weekDays = remember { Week.days(ctx) }
     val weekend = remember { Week.weekend(ctx) }
     /** The pages of the week view that have been looked at, and how many there are up to the last class. */
@@ -211,8 +223,6 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     val noneHidden = agenda?.hidden?.isEmpty() == true
     LaunchedEffect(noneHidden) { if (noneHidden) setShowHidden(false) }
 
-    // On its side a phone has little height, so the dates go into the bar and the bar is lower.
-    val low = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 480.dp
     val showWeek = weekOn && error == null && agenda?.needsSetup == false
     val nav = @Composable { WeekNav(pager.currentPage, pager.currentPage >= pages - 1, weeks[pager.currentPage], go) }
     Scaffold(
@@ -244,7 +254,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
                             tint = if (showHidden) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    IconButton({ weekOn = !weekOn; Week.setOn(ctx, weekOn) }) {
+                    IconButton({ if (turned) listTurned = !listTurned else { chosen = !chosen; Week.setOn(ctx, chosen) } }) {
                         Icon(painterResource(if (weekOn) R.drawable.ic_list else R.drawable.ic_week), if (weekOn) "Show the list" else "Show the week", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton(onClick = openSettings) { Text("Settings") }
@@ -278,7 +288,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
                     weeks[page]?.let { w -> WeekDays(w, weekend, { open = Reminders.key(it) }) { days -> go(days / weekDays) } }
                 }
                 a.days.isEmpty() -> Message("No upcoming classes", "Enjoy the free time.")
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp)) {
+                else -> LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp)) {
                     a.days.forEach { d ->
                         item(d.heading) {
                             Text(d.heading, Modifier.padding(top = 18.dp, bottom = 6.dp), color = dayColor(d.far), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -294,11 +304,10 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     // Found again after every reload, so it shows a new mark at once and closes when the class is over.
     val a = withHidden ?: agenda
     fun find(items: List<Item>) = items.find { Reminders.key(it) == open }
-    val found = when {
-        open == null || a == null -> null
-        weekOn -> weeks.values.flatMap { it.days }.firstNotNullOfOrNull { d -> find(d.slots.map(Slot::item))?.let { d.heading to it } }
-        else -> a.days.firstNotNullOfOrNull { d -> find(d.items)?.let { d.heading to it } }
-    }
+    // In both, because the view can change while the details are open.
+    val found = if (open == null || a == null) null
+    else a.days.firstNotNullOfOrNull { d -> find(d.items)?.let { d.heading to it } }
+        ?: weeks.values.flatMap { it.days }.firstNotNullOfOrNull { d -> find(d.slots.map(Slot::item))?.let { d.heading to it } }
     found?.let { (day, i) ->
         ClassDetails(
             day, i, a!!.several, { open = null },
@@ -591,7 +600,9 @@ private fun WeekSettings() {
     val ctx = LocalContext.current
     var days by remember { mutableIntStateOf(Week.days(ctx)) }
     var weekend by remember { mutableStateOf(Week.weekend(ctx)) }
+    var sideways by remember { mutableStateOf(Week.sideways(ctx)) }
     Section("Week view")
+    SwitchRow("Show the week when the phone is on its side", sideways) { sideways = it; Week.setSideways(ctx, it) }
     Text("How many days, beginning from today", style = MaterialTheme.typography.bodyMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         (1..7).forEach { n -> FilterChip(days == n, { days = n; Week.setDays(ctx, n) }, { Text("$n") }) }
