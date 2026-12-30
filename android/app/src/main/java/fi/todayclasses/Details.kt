@@ -66,7 +66,7 @@ internal fun ClassDetails(day: String, i: Item, several: Boolean, close: () -> U
                 }
             }
             Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                FilledTonalButton(mark, Modifier.fillMaxWidth()) { Text(if (i.important) "Not important any more" else "★ Mark as important") }
+                FilledTonalButton(mark, Modifier.fillMaxWidth()) { Text(if (i.important) "Remove the important mark" else "★ Mark as important") }
                 // No use while the whole course is hidden.
                 if (i.classHidden || !i.courseHidden) OutlinedButton(hideClass, Modifier.fillMaxWidth()) { Text(if (i.classHidden) "Show this class again" else "Hide this class") }
                 OutlinedButton(hideCourse, Modifier.fillMaxWidth()) { Text(if (i.courseHidden) "Show the whole course again" else "Hide the whole course") }

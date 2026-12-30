@@ -45,7 +45,7 @@ data class HiddenEntry(
 ) {
     val text: String get() {
         val day = "$weekday ${date.split("-").reversed().joinToString(".")}"
-        return if (course) "Whole course · " + (if (sessions == 1) "1 class left, on " else "$sessions classes left, next on ") + day
+        return if (course) "Whole course · " + (if (sessions == 1) "1 class to come, on " else "$sessions classes to come, next on ") + day
         else listOf(day, if (allDay) "All day" else "$start–$end", room).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 }

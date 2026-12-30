@@ -93,7 +93,7 @@ ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
         PlasmaComponents3.Button {
             icon.name: details.item && details.item.important ? "starred-symbolic" : "non-starred-symbolic"
-            text: details.item && details.item.important ? i18n("Not important any more") : i18n("Mark as important")
+            text: details.item && details.item.important ? i18n("Remove the important mark") : i18n("Mark as important")
             onClicked: details.markAsked(!details.item.important)
         }
         PlasmaComponents3.Button {

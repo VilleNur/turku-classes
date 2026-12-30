@@ -32,7 +32,7 @@ KCM.SimpleKCM {
         }
 
         Hint {
-            text: i18n("Courses you have hidden stay quiet, and so do calendars that are not marked as My classes. Cancelled and all-day classes give no reminder.\n\nWith several Turku Classes widgets you get each notification once. If their minutes differ, the earliest reminder counts. To stop notifications, turn them off in every widget.")
+            text: i18n("Notifications are only for what is marked as My classes, and never for hidden courses and classes. Cancelled and all-day classes give no reminder.\n\nWith several Turku Classes widgets you get each notification once. If their minutes differ, the earliest reminder counts. To stop notifications, turn them off in every widget.")
         }
     }
 }

@@ -68,9 +68,9 @@ Kirigami.Dialog {
                 chosen = usable[0].realisation_id;
             const also = r.data.also_checked ? " " + r.data.also_checked : "";
             if (offerings.length === 0)
-                fail(i18n("No offerings of this course are published right now.") + also);
+                fail(i18n("This course has no published classes right now.") + also);
             else if (usable.length === 0)
-                fail(i18n("No upcoming classes are published. Course start and end dates alone are not class times; paste the timetable instead.") + also);
+                fail(i18n("No upcoming class times are published for this course. If you have them from somewhere else, use Paste timetable.") + also);
         });
     }
 
@@ -158,7 +158,7 @@ Kirigami.Dialog {
             QQC2.Label {
                 visible: dialog.offerings.length > 0
                 Layout.topMargin: Kirigami.Units.smallSpacing
-                text: i18n("Choose your offering or group:")
+                text: i18n("Choose the one you attend:")
                 font.bold: true
             }
 
@@ -221,7 +221,7 @@ Kirigami.Dialog {
             RowLayout {
                 visible: dialog.chosen !== ""
                 Layout.fillWidth: true
-                QQC2.Label { text: i18n("Show as:") }
+                QQC2.Label { text: i18n("Name in the timetable:") }
                 QQC2.TextField {
                     id: showAs
                     Layout.fillWidth: true
@@ -242,7 +242,7 @@ Kirigami.Dialog {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: i18n("One class per line: date (day.month.year), start–end time and an optional room. A weekday in front is fine. Pasting again with the same name replaces the earlier timetable.")
+                text: i18n("Write one class per line: date (day.month.year), start and end time, and the room if you want. The weekday can be in front. Pasting again with the same course name replaces its earlier classes.")
             }
             QQC2.TextField {
                 id: nameField

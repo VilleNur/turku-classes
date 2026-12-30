@@ -389,10 +389,10 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(c.title, color = if (c.hidden) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
-                val origin = when (c.origin) { "pasted" -> " · pasted"; "link" -> " · from a course page"; else -> if (agenda!!.calendars.size > 1) " · ${c.calendarName}" else "" }
-                Text("${c.sessions} left$origin" + if (c.hidden) " · hidden" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val origin = when (c.origin) { "pasted" -> " · pasted"; "link" -> " · from a course link"; else -> if (agenda!!.calendars.size > 1) " · ${c.calendarName}" else "" }
+                Text("${if (c.sessions == 1) "1 class" else "${c.sessions} classes"} to come$origin" + if (c.hidden) " · hidden" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            c.addedId?.let { id -> TextButton({ act("Deleted ${c.title}.") { Core.remove(ctx, id) } }, enabled = !busy) { Text("Delete") } }
+            c.addedId?.let { id -> TextButton({ act("Removed ${c.title}.") { Core.remove(ctx, id) } }, enabled = !busy) { Text("Remove") } }
             Switch(!c.hidden, { on -> act { Core.hideCourse(ctx, c.title, listOf(c.calendar), !on) } }, enabled = !busy)
         }
     }
@@ -411,23 +411,23 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
                 Section(if (calendars.size > 1) "Calendars" else "Calendar")
                 if (calendars.isEmpty()) {
                     Text("The calendar subscription link (.ics) from your school's timetable service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button({ dialog = "calendar" }, Modifier.padding(top = 8.dp), enabled = !busy) { Text("Add link") }
+                    Button({ dialog = "calendar" }, Modifier.padding(top = 8.dp), enabled = !busy) { Text("Add calendar") }
                 } else {
                     calendars.forEach { c -> CalendarRow(c, several) { dialog = "calendar ${c.id}" } }
-                    if (several) Text("Reminders use only what is marked as My classes. The rest is just shown, in lighter text.", Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    if (calendars.size < agenda!!.maxCalendars) FilledTonalButton({ dialog = "calendar" }, Modifier.padding(top = 4.dp), enabled = !busy) { Text("Add another calendar") }
+                    if (several) Text("Notifications are only for what is marked as My classes. Everything else is shown in lighter text.", Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (calendars.size < agenda!!.maxCalendars) FilledTonalButton({ dialog = "calendar" }, Modifier.padding(top = 4.dp), enabled = !busy) { Text("Add calendar") }
                 }
-                Section("Add a single course")
+                Section("Add course")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton({ dialog = "course" }) { Text("From a course page") }
-                    FilledTonalButton({ dialog = "paste" }) { Text("Paste times") }
+                    FilledTonalButton({ dialog = "course" }) { Text("Course link") }
+                    FilledTonalButton({ dialog = "paste" }) { Text("Paste timetable") }
                 }
                 NoticeSettings(agenda)
                 Section("Other devices")
-                Text("Copy your added courses and what you have hidden or marked as important to the computer or another phone, or bring them here.", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Copy a code with the courses you added separately and what you have hidden or marked as important, and paste it on the computer or another phone.", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({
-                        act("Code copied. Paste it in the course settings on the other device.") {
+                        act("Code copied. Paste it on the other device, in the Turku Classes settings under Other devices.") {
                             ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Turku Classes", Core.exportCode(ctx)))
                         }
                     }, enabled = !busy) { Text("Copy code") }
@@ -441,7 +441,7 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
                         message = "Add it by holding down on an empty part of the home screen and choosing Widgets."
                 }) { Text("Add widget") }
                 Section("Courses")
-                if (agenda?.courses.isNullOrEmpty()) Text("No courses yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (agenda?.courses.isNullOrEmpty()) Text("No upcoming courses yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (agenda?.hidden?.isNotEmpty() == true) FilledTonalButton(openHidden, Modifier.padding(bottom = 4.dp)) { Text("See everything hidden") }
             }
             val (separate, fromCalendars) = agenda?.courses.orEmpty().partition { it.addedId != null }
@@ -460,7 +460,7 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
 
     val closeDialog = { dialog = "" }
     when (dialog) {
-        "code" -> InputDialog("Code from another device", "TC2:…", closeDialog) { code ->
+        "code" -> InputDialog("Paste code from another device", "TC2:…", "Use code", closeDialog) { code ->
             var done = ""
             scope.launch {
                 busy = true
@@ -496,7 +496,7 @@ private fun CalendarRow(c: Calendar, several: Boolean, change: () -> Unit) =
         if (several) Box(Modifier.padding(end = 10.dp).width(4.dp).height(36.dp).background(calendarColour(c.colour) ?: Color.Transparent, RoundedCornerShape(2.dp)))
         Column(Modifier.weight(1f)) {
             Text(c.name)
-            val about = listOf(if (!several) "" else if (c.mine) "My classes" else "Only shown", c.host, if (c.host.isEmpty()) "" else "${if (c.sessions == 1) "1 class" else "${c.sessions} classes"} ahead")
+            val about = listOf(if (!several) "" else if (c.mine) "My classes" else "Only shown", c.host, if (c.host.isEmpty()) "" else "${if (c.sessions == 1) "1 class" else "${c.sessions} classes"} to come")
             Text(about.filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             (c.lastError?.let { "Could not update: $it" } ?: c.warning?.let { "$it." })?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
@@ -535,11 +535,11 @@ private fun CalendarDialog(c: Calendar?, several: Boolean, close: () -> Unit, sa
     AlertDialog(
         close, { TextButton(save, enabled = !busy && if (c == null) link.isNotBlank() else name.isNotBlank()) { Text(if (c == null) "Add" else "Save") } },
         dismissButton = { TextButton(close) { Text("Cancel") } },
-        title = { Text(if (c == null) "Add a calendar" else if (added) c.name else "Change calendar") },
+        title = { Text(if (c == null) "Add calendar" else if (added) c.name else "Change calendar") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (!added) {
-                    OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), label = { Text(if (c == null) "Calendar link" else "New link (empty keeps the old)") }, placeholder = { Text("https://… or webcal://…") }, maxLines = 3,
+                    OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), label = { Text(if (c == null) "Calendar link" else "New link (empty keeps the old one)") }, placeholder = { Text("https://… or webcal://…") }, maxLines = 3,
                         // The link is like a password: the keyboard should not correct or suggest it.
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri))
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(if (c == null) "Name (optional)" else "Name") }, placeholder = { Text("For example Turku AMK") }, singleLine = true)
@@ -585,7 +585,7 @@ private fun NoticeSettings(agenda: Agenda?) {
             ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
         }, Modifier.padding(vertical = 8.dp)) { Text("Allow notifications") }
     }
-    SwitchRow("Remind me before class", remind) { remind = it; Notices.setRemind(ctx, it); apply() }
+    SwitchRow("Before each class", remind) { remind = it; Notices.setRemind(ctx, it); apply() }
     if (remind) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(5, 10, 15, 30, 60).forEach { m ->
             FilterChip(minutes == m, { minutes = m; Notices.setMinutes(ctx, m); apply() }, { Text("$m min") })
@@ -596,7 +596,7 @@ private fun NoticeSettings(agenda: Agenda?) {
         Text("Reminders may come late, because this phone doesn't let the app set exact alarms.", color = MaterialTheme.colorScheme.error)
         Button({ ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${ctx.packageName}".toUri())) }, Modifier.padding(vertical = 8.dp)) { Text("Allow exact alarms") }
     }
-    SwitchRow("Tell me when classes are moved, added or cancelled", changes) { changes = it; Notices.setChanges(ctx, it); apply() }
+    SwitchRow("When a class is moved, added or cancelled, or its room changes", changes) { changes = it; Notices.setChanges(ctx, it); apply() }
 }
 
 @Composable
@@ -607,13 +607,13 @@ private fun WeekSettings() {
     var sideways by remember { mutableStateOf(Week.sideways(ctx)) }
     Section("Week view")
     SwitchRow("Show the week when the phone is on its side", sideways) { sideways = it; Week.setSideways(ctx, it) }
-    Text("How many days, beginning from today", style = MaterialTheme.typography.bodyMedium)
+    Text("Days to show, from today", style = MaterialTheme.typography.bodyMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         (1..7).forEach { n -> FilterChip(days == n, { days = n; Week.setDays(ctx, n) }, { Text("$n") }) }
     }
-    Text("Free weekend days", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+    Text("Weekend days without classes", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(Week.LINE to "Thin line", Week.SHOW to "Like other days", Week.HIDE to "Hidden").forEach { (value, text) ->
+        listOf(Week.LINE to "A thin line", Week.SHOW to "Like other days", Week.HIDE to "Hidden").forEach { (value, text) ->
             FilterChip(weekend == value, { weekend = value; Week.setWeekend(ctx, value) }, { Text(text) })
         }
     }
@@ -631,10 +631,10 @@ private fun Section(title: String) =
     Text(title, Modifier.padding(top = 22.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
 
 @Composable
-private fun InputDialog(title: String, hint: String, close: () -> Unit, save: (String) -> Unit) {
+private fun InputDialog(title: String, hint: String, ok: String, close: () -> Unit, save: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     AlertDialog(
-        close, { TextButton({ save(text.trim()) }, enabled = text.isNotBlank()) { Text("Save") } },
+        close, { TextButton({ save(text.trim()) }, enabled = text.isNotBlank()) { Text(ok) } },
         dismissButton = { TextButton(close) { Text("Cancel") } },
         title = { Text(title) },
         text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text(hint) }, maxLines = 4) },
@@ -648,7 +648,7 @@ private fun PasteDialog(close: () -> Unit, save: (String, String) -> Unit) {
     AlertDialog(
         close, { TextButton({ save(name.trim(), text) }, enabled = name.isNotBlank() && text.isNotBlank()) { Text("Add") } },
         dismissButton = { TextButton(close) { Text("Cancel") } },
-        title = { Text("Paste class times") },
+        title = { Text("Paste timetable") },
         text = {
             Column {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Course name") }, singleLine = true)
@@ -674,7 +674,7 @@ private fun CourseDialog(close: () -> Unit, add: (String, Offering) -> Unit) {
             }, enabled = link.isNotBlank() && !busy) { Text("Find") }
         },
         dismissButton = { TextButton(close) { Text("Cancel") } },
-        title = { Text("Course page") },
+        title = { Text("Course link") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), label = { Text("University of Turku or Åbo Akademi course link") }, maxLines = 3)
@@ -682,7 +682,7 @@ private fun CourseDialog(close: () -> Unit, add: (String, Offering) -> Unit) {
                 error?.let { Text(it, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error) }
                 found?.let { list ->
                     val usable = list.filter { it.upcoming > 0 }
-                    Text(if (usable.isEmpty()) "No upcoming classes are published for this course." else "Tap the one you attend:", Modifier.padding(top = 12.dp))
+                    Text(if (usable.isEmpty()) "No upcoming class times are published for this course. If you have them from somewhere else, use Paste timetable." else "Choose the one you attend:", Modifier.padding(top = 12.dp))
                     usable.forEach { o ->
                         Column(Modifier.fillMaxWidth().clickable { add(link.trim(), o) }.padding(vertical = 10.dp)) {
                             Text(listOf(o.code, o.name).filter { it.isNotEmpty() }.joinToString(" · "))

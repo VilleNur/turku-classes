@@ -73,7 +73,7 @@ KCM.SimpleKCM {
     }
 
     function saved(data) {
-        say(Kirigami.MessageType.Positive, i18np("%2: %1 class ahead.", "%2: %1 classes ahead.", data.sessions, data.name));
+        say(Kirigami.MessageType.Positive, i18np("Saved %2: %1 class to come.", "Saved %2: %1 classes to come.", data.sessions, data.name));
     }
 
     function setHidden(course, hide) {
@@ -86,9 +86,9 @@ KCM.SimpleKCM {
 
     function originText(c) {
         if (c.origin === "link")
-            return i18n("added from the study guide");
+            return i18n("from a course link");
         if (c.origin === "pasted")
-            return i18n("added by pasting");
+            return i18n("pasted");
         return calendars.length > 1 ? c.calendar_name : "";
     }
 
@@ -102,7 +102,7 @@ KCM.SimpleKCM {
             clipboard.selectAll();
             clipboard.copy();
             clipboard.text = "";
-            say(Kirigami.MessageType.Positive, i18n("Code copied. On the other computer or phone, open the Turku Classes settings and paste it under Other devices."));
+            say(Kirigami.MessageType.Positive, i18n("Code copied. Paste it on the other device, in the Turku Classes settings under Other devices."));
         });
     }
 
@@ -205,7 +205,7 @@ KCM.SimpleKCM {
                 font: Kirigami.Theme.smallFont
             }
             QQC2.Label {
-                text: i18np("%1 class left", "%1 classes left", entry.modelData.sessions)
+                text: i18np("%1 class to come", "%1 classes to come", entry.modelData.sessions)
                 color: Kirigami.Theme.disabledTextColor
             }
             QQC2.ToolButton {
@@ -275,7 +275,7 @@ KCM.SimpleKCM {
                 icon.name: "view-refresh"
                 enabled: !page.working
                 onClicked: page.change(["refresh", "--json"], data => page.say(Kirigami.MessageType.Positive,
-                    i18np("Timetable updated: %1 class ahead.", "Timetable updated: %1 classes ahead.", data.sessions)))
+                    i18np("Timetable updated: %1 class to come.", "Timetable updated: %1 classes to come.", data.sessions)))
             }
             QQC2.Button {
                 text: i18n("Other devices")
@@ -284,12 +284,12 @@ KCM.SimpleKCM {
                 QQC2.Menu {
                     id: deviceMenu
                     QQC2.MenuItem {
-                        text: i18n("Copy a code with my courses")
+                        text: i18n("Copy code")
                         icon.name: "edit-copy"
                         onTriggered: page.copyCode()
                     }
                     QQC2.MenuItem {
-                        text: i18n("Paste a code from another device…")
+                        text: i18n("Paste code…")
                         icon.name: "edit-paste"
                         onTriggered: importDialog.open()
                     }
@@ -401,7 +401,7 @@ KCM.SimpleKCM {
                         text: entry.modelData.last_error ? i18n("Could not update: %1", entry.modelData.last_error)
                             : entry.modelData.warning ? entry.modelData.warning + "."
                             : [entry.modelData.host,
-                               i18np("%1 class ahead", "%1 classes ahead", entry.modelData.sessions),
+                               i18np("%1 class to come", "%1 classes to come", entry.modelData.sessions),
                                entry.modelData.last_success ? i18n("updated %1", Tools.when(entry.modelData.last_success)) : ""].filter(t => t !== "").join("  ·  ")
                     }
                 }
@@ -409,7 +409,7 @@ KCM.SimpleKCM {
 
             Hint {
                 visible: page.severalSources
-                text: i18n("Reminders and the countdown use only what is marked as My classes. The rest is just shown, in lighter text.")
+                text: i18n("Notifications and the countdown are only for what is marked as My classes. Everything else is shown in lighter text.")
             }
         }
 
@@ -420,7 +420,7 @@ KCM.SimpleKCM {
         Hint {
             visible: page.courses.length > 0
             Layout.leftMargin: Kirigami.Units.largeSpacing
-            text: i18n("Untick a course to hide it, also from notifications. Courses you added disappear after their last class.")
+            text: i18n("Untick a course to hide it and stop its notifications. Courses added separately are removed after their last class.")
         }
         Repeater {
             model: page.courses.filter(c => !c.added_id)
@@ -504,7 +504,7 @@ KCM.SimpleKCM {
         RowLayout {
             Layout.leftMargin: Kirigami.Units.largeSpacing
             QQC2.Label {
-                text: i18n("Show times as in:")
+                text: i18n("Show times in:")
             }
             QQC2.ComboBox {
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 18
@@ -516,6 +516,10 @@ KCM.SimpleKCM {
                 onActivated: page.cfg_timezone = currentValue
                 Accessible.name: i18n("Time zone")
             }
+        }
+        Hint {
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            text: i18n("The time zone is for this widget only. Calendars and courses are shared by all Turku Classes widgets.")
         }
     }
 
@@ -544,7 +548,7 @@ KCM.SimpleKCM {
                     page.saved(data);
             }, e => error = e, link);
         }
-        title: calendar ? i18n("Change calendar") : i18n("Add another calendar")
+        title: calendar ? i18n("Change calendar") : i18n("Add calendar")
         preferredWidth: Kirigami.Units.gridUnit * 26
         padding: Kirigami.Units.largeSpacing
         standardButtons: Kirigami.Dialog.Cancel
@@ -558,7 +562,7 @@ KCM.SimpleKCM {
         ]
         ColumnLayout {
             QQC2.Label {
-                text: linkDialog.calendar ? i18n("New link (leave empty to keep the old one):") : i18n("Calendar link:")
+                text: linkDialog.calendar ? i18n("New link (empty keeps the old one):") : i18n("Calendar link:")
             }
             QQC2.TextField {
                 id: linkField
@@ -632,7 +636,7 @@ KCM.SimpleKCM {
 
     Kirigami.Dialog {
         id: importDialog
-        title: i18n("Courses from another device")
+        title: i18n("Paste code from another device")
         preferredWidth: Kirigami.Units.gridUnit * 26
         padding: Kirigami.Units.largeSpacing
         standardButtons: Kirigami.Dialog.Cancel
@@ -652,7 +656,7 @@ KCM.SimpleKCM {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: i18n("Paste the code you copied on the other device. The courses added there are added here too, and the same classes are hidden and marked as important. Courses you added only here stay.")
+                text: i18n("Paste the code you copied on the other device. Courses added separately there are added here too, and the same courses and classes are hidden or marked as important. Courses added only on this device stay.")
             }
             QQC2.ScrollView {
                 Layout.fillWidth: true

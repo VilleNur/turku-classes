@@ -47,7 +47,7 @@ KCM.SimpleKCM {
 
     Kirigami.FormLayout {
         QQC2.ComboBox {
-            Kirigami.FormData.label: i18n("Show:")
+            Kirigami.FormData.label: i18n("View:")
             model: [i18n("List of the next classes"), i18n("Week")]
             currentIndex: page.weekView ? 1 : 0
             onActivated: page.cfg_view = currentIndex === 1 ? "week" : "list"
@@ -59,13 +59,13 @@ KCM.SimpleKCM {
         QQC2.SpinBox {
             id: weekDaysSpin
             visible: page.weekView
-            Kirigami.FormData.label: i18n("Days in the week, from today:")
+            Kirigami.FormData.label: i18n("Days to show, from today:")
             from: 1
             to: 7
         }
         QQC2.ComboBox {
             visible: page.weekView
-            Kirigami.FormData.label: i18n("Free weekend days:")
+            Kirigami.FormData.label: i18n("Weekend days without classes:")
             model: page.weekends
             textRole: "label"
             valueRole: "value"
@@ -74,7 +74,7 @@ KCM.SimpleKCM {
         }
         Hint {
             visible: page.weekView
-            text: i18n("A Saturday or Sunday with a class is always shown. Hidden days are still counted.")
+            text: i18n("A Saturday or Sunday with a class is always shown. A hidden day still counts as one of the days to show.")
         }
 
         QQC2.ComboBox {
@@ -107,7 +107,7 @@ KCM.SimpleKCM {
             text: i18n("Ctrl+Click anywhere in the widget shows or hides them")
         }
         Hint {
-            text: i18n("The eye button at the top of the widget does the same. It is there when something is hidden.")
+            text: i18n("The eye button at the top of the widget does the same. It appears when something is hidden.")
         }
 
         Item {
@@ -179,7 +179,7 @@ KCM.SimpleKCM {
             id: badgeSpin
             visible: !page.onDesktop
             enabled: badgeCheck.checked
-            Kirigami.FormData.label: i18n("Countdown starts (minutes before):")
+            Kirigami.FormData.label: i18n("Countdown starts, minutes before a class:")
             from: 5
             to: 720
             stepSize: 5
@@ -190,10 +190,10 @@ KCM.SimpleKCM {
             id: fitAllCheck
             visible: !page.onDesktop
             Kirigami.FormData.label: i18n("Pop-up height:")
-            text: i18n("As high as the classes need, up to the screen height")
+            text: i18n("Fit all classes, up to the height of the screen")
         }
         RowLayout {
-            Kirigami.FormData.label: i18n("Otherwise at most:")
+            Kirigami.FormData.label: i18n("Maximum height:")
             visible: !page.onDesktop
             QQC2.Slider {
                 id: heightSlider
@@ -208,7 +208,7 @@ KCM.SimpleKCM {
 
         Hint {
             topPadding: Kirigami.Units.largeSpacing * 2
-            text: i18n("The calendars and the courses are shared by all Turku Classes widgets. All other options are for this widget only.")
+            text: i18n("Calendars and courses are shared by all Turku Classes widgets. All other options are for this widget only.")
         }
     }
 }

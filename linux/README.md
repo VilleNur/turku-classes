@@ -65,7 +65,7 @@ link, cache and hidden-course list.
 The week begins from today and moves on every day, so it always shows what is ahead. Set under *Appearance*:
 
 - **Days:** 1 to 7, weekends included.
-- **Free weekend days:** a thin line, like other days, or hidden. A Saturday or Sunday with a class is always shown.
+- **Weekend days without classes:** a thin line, like other days, or hidden. A Saturday or Sunday with a class is always shown.
 
 The arrows go to later days and back. When there are no classes, it tells when the next one is, with a button that goes there.
 Today's finished classes stay, but fainter, and a red line shows the time now. The days are columns, or below each other
@@ -86,14 +86,14 @@ If one calendar can't be updated, the others still are, and the message says whi
 
 Settings > Timetable > **Add course…** offers two ways. Every Turku Classes widget shows the course at once:
 
-- **Course Link:** paste a course page from the
+- **Course link:** paste a course page from the
   [University of Turku](https://opas.peppi.utu.fi) or [Åbo Akademi](https://studiehandboken.abo.fi) study guide
-  and click *Find*. Pick your offering or group (code, dates, sessions and teachers are shown),
+  and click *Find*. Choose the one you attend (code, dates, sessions and teachers are shown),
   optionally give it a shorter name, then click *Add*. Unlike 1.20, linked courses are re-checked
   against the study guide twice a day, so moved sessions update by themselves. If a page has
   no class times but links to the same course at the other university, that link is followed.
   Search and list pages do not work; open the course itself.
-- **Paste Timetable:** a course name and one session per line, e.g.
+- **Paste timetable:** a course name and one session per line, e.g.
   `tis 01.09.2026 08:15-09:45 AUR-C104, Aurum Rhodium`. Dates are day.month.year;
   a weekday in front, `klo`, `8.15` and en dashes are all fine. If a line can't be read, the
   error names it. Pasting again under the same name replaces the earlier timetable and keeps

@@ -64,7 +64,7 @@ ColumnLayout {
                             text: {
                                 const h = entry.modelData;
                                 return h.course
-                                    ? i18np("Whole course · %1 class left, on %2", "Whole course · %1 classes left, next on %2", h.sessions, h.weekday + " " + Tools.longDate(h.date))
+                                    ? i18np("Whole course · %1 class to come, on %2", "Whole course · %1 classes to come, next on %2", h.sessions, h.weekday + " " + Tools.longDate(h.date))
                                     : Tools.hiddenWhen(h, i18n("All day"));
                             }
                             textFormat: Text.PlainText
