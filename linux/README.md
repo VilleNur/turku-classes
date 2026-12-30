@@ -108,8 +108,8 @@ failed, the list says why under its name; the saved times stay.
 The calendar link gives every device the same timetable, but added courses, hidden ones and important marks are kept on each one.
 Settings > Courses > **Other devices** copies them as a code to paste on the other computer or phone (there:
 Settings > Other devices). Added courses are added or updated, and hidden courses, hidden classes and important marks become the same
-(for *My classes*). Courses that only the receiving device has stay. The code never contains the calendar link. Hidden classes and
-marks need version 3.3 on both devices; an older one skips them. In a terminal:
+(for *My classes*). Courses that only the receiving device has stay. The code never contains the calendar link. Both devices need
+version 3.4 or later: the code became much shorter then, and older ones are not read. In a terminal:
 `todayclasses export | ssh other-pc todayclasses import`
 
 ### Terminal

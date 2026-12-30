@@ -456,7 +456,7 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
 
     val closeDialog = { dialog = "" }
     when (dialog) {
-        "code" -> InputDialog("Code from another device", "{\"todayclasses\":1,…", closeDialog) { code ->
+        "code" -> InputDialog("Code from another device", "TC2:…", closeDialog) { code ->
             var done = ""
             scope.launch {
                 busy = true

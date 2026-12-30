@@ -1,14 +1,17 @@
 //! A code that carries added courses and what is hidden or marked as important to another device.
 //! The calendar link is never in it.
 
-use crate::added::{self, AddedCourse};
+use crate::added::{self, AddedCourse, Session};
 use crate::calendars::{self, Calendar};
 use crate::ics::printable;
 use crate::marks::{self, Marks};
 use crate::store::{self, Config, Paths};
 use crate::studyguide;
+use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD as BASE64};
+use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::io::{Read, Write};
 
 type Titles = BTreeSet<String>;
 
@@ -19,24 +22,87 @@ const MAX_SESSIONS: usize = 2000;
 const MAX_HIDDEN: usize = 2000;
 const MAX_TEXT: usize = 1000;
 
+/// Begins a code, with the version of its format. The rest is base64 of the zlib-compressed JSON of `Code`.
+/// Before version 3.4 a code was plain JSON, which is no longer read.
+const PACKED: &str = "TC2:";
+
 #[derive(Serialize, Deserialize)]
 struct Code {
-    /// Version of this format. Version 3.1 added `calendars` and `hidden_added`, and 3.3 the single
-    /// classes. Older versions skip what they don't know.
-    todayclasses: u32,
-    /// Every hidden course, for versions before 3.1.
-    hidden: Titles,
+    /// Their classes are in `times`, and the lists here are empty.
     added: Vec<AddedCourse>,
-    /// What is hidden in each calendar. Missing in codes from versions before 3.1.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    calendars: Option<Vec<HiddenIn>>,
-    #[serde(default)]
+    times: Vec<Times>,
+    /// What is hidden in each calendar.
+    calendars: Vec<HiddenIn>,
     hidden_added: Titles,
-    /// Single classes. Missing in codes from versions before 3.3, which then change none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    important: Option<Marks>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    hidden_classes: Option<Marks>,
+    /// Single classes.
+    important: Marks,
+    hidden_classes: Marks,
+}
+
+/// The classes of a course in few characters: weekly ones repeat the same numbers, which compress well.
+#[derive(Serialize, Deserialize)]
+struct Times {
+    rooms: Vec<String>,
+    /// Seconds from the start of the class before, length in seconds, and which of `rooms`.
+    at: Vec<(i64, i64, usize)>,
+}
+
+impl Times {
+    fn pack(sessions: &[Session]) -> Times {
+        let (mut rooms, mut before) = (Vec::<String>::new(), 0);
+        let at = sessions.iter().map(|s| {
+            let room = rooms.iter().position(|r| *r == s.location).unwrap_or_else(|| {
+                rooms.push(s.location.clone());
+                rooms.len() - 1
+            });
+            let step = s.start - before;
+            before = s.start;
+            (step, s.end - s.start, room)
+        }).collect();
+        Times { rooms, at }
+    }
+
+    /// None if the numbers make no sense.
+    fn unpack(&self) -> Option<Vec<Session>> {
+        // Checked before the rooms are copied, so that a small code can't fill the memory.
+        if self.at.len() > MAX_SESSIONS || self.rooms.iter().any(|r| r.len() > MAX_TEXT) {
+            return None;
+        }
+        let mut start = 0i64;
+        self.at.iter().map(|&(step, length, room)| {
+            start = start.checked_add(step)?;
+            Some(Session { start, end: start.checked_add(length)?, location: self.rooms.get(room)?.clone() })
+        }).collect()
+    }
+}
+
+impl Code {
+    fn write(mut self) -> Result<String, String> {
+        self.times = self.added.iter_mut().map(|c| Times::pack(&std::mem::take(&mut c.sessions))).collect();
+        let json = serde_json::to_vec(&self).map_err(|e| e.to_string())?;
+        let mut zlib = ZlibEncoder::new(Vec::new(), Compression::best());
+        let packed = zlib.write_all(&json).and_then(|()| zlib.finish()).map_err(|e| e.to_string())?;
+        Ok(format!("{PACKED}{}", BASE64.encode(packed)))
+    }
+
+    fn read(text: &str) -> Option<Code> {
+        let packed = text.trim().strip_prefix(PACKED)?;
+        // A mail or chat program may have divided the code into lines.
+        let packed = BASE64.decode(packed.split_whitespace().collect::<String>()).ok()?;
+        let mut json = Vec::new();
+        ZlibDecoder::new(&packed[..]).take(MAX_CODE as u64 + 1).read_to_end(&mut json).ok()?;
+        if json.len() > MAX_CODE {
+            return None;
+        }
+        let mut code: Code = serde_json::from_slice(&json).ok()?;
+        if code.added.len() > MAX_COURSES || code.times.len() != code.added.len() {
+            return None;
+        }
+        for (c, times) in code.added.iter_mut().zip(std::mem::take(&mut code.times)) {
+            c.sessions = times.unpack()?;
+        }
+        Some(code)
+    }
 }
 
 /// A calendar is recognised by its name and server. Its id may differ, and its link stays secret.
@@ -93,11 +159,10 @@ pub fn export(p: &Paths, now: i64) -> Result<String, String> {
     let of = |id: &str| hidden.get(id).cloned().unwrap_or_default();
     let calendars: Vec<HiddenIn> = own(&cfg).into_iter().map(|c| HiddenIn { name: c.name.clone(), host: store::url_host(&c.url), hidden: of(&c.id) }).collect();
     let hidden_added = of(calendars::ADDED);
-    let all = calendars.iter().flat_map(|c| &c.hidden).chain(&hidden_added).cloned().collect();
     let mut own_titles = titles_in(p, &cfg, |c| c.mine);
     own_titles.extend(added.iter().map(|c| c.title.clone()));
-    let [important, hidden_classes] = [marks::IMPORTANT, marks::HIDDEN].map(|f| Some(marks::load(p, f).into_iter().filter(|m| own_titles.contains(&m.title)).collect()));
-    serde_json::to_string(&Code { todayclasses: 1, hidden: all, added, calendars: Some(calendars), hidden_added, important, hidden_classes }).map_err(|e| e.to_string())
+    let [important, hidden_classes] = [marks::IMPORTANT, marks::HIDDEN].map(|f| marks::load(p, f).into_iter().filter(|m| own_titles.contains(&m.title)).collect());
+    Code { added, times: Vec::new(), calendars, hidden_added, important, hidden_classes }.write()
 }
 
 /// For each calendar in the code, which of `here` it is: the one with the same name and server,
@@ -126,10 +191,11 @@ pub fn import(p: &Paths, text: &str, now: i64) -> Result<Imported, String> {
     if text.len() > MAX_CODE {
         return Err(bad.into());
     }
-    let mut code: Code = serde_json::from_str(text.trim()).map_err(|_| bad)?;
-    if code.todayclasses != 1 {
-        return Err("this code is from a newer Turku Classes; update this device first".into());
+    let text = text.trim();
+    if !text.starts_with(PACKED) && (text.starts_with("TC") || text.starts_with("{\"todayclasses\"")) {
+        return Err("this code is from another version of Turku Classes; update both devices and copy the code again".into());
     }
+    let mut code = Code::read(text).ok_or(bad)?;
     let short = |s: &str| s.len() <= MAX_TEXT;
     let valid = |c: &AddedCourse| {
         let source = match c.source.as_str() {
@@ -143,11 +209,10 @@ pub fn import(p: &Paths, text: &str, now: i64) -> Result<Imported, String> {
             && c.sessions.len() <= MAX_SESSIONS
             && c.sessions.iter().all(|s| added::plausible(s.start, s.end) && short(&s.location))
     };
-    let lists = || code.calendars.iter().flatten().map(|c| &c.hidden).chain([&code.hidden, &code.hidden_added]);
+    let lists = || code.calendars.iter().map(|c| &c.hidden).chain([&code.hidden_added]);
     let few = lists().all(|l| l.len() <= MAX_HIDDEN && l.iter().all(|t| short(t)));
-    let calendars = code.calendars.iter().flatten();
-    let few = few && [&code.important, &code.hidden_classes].into_iter().flatten().all(|l| l.len() <= MAX_HIDDEN && l.iter().all(|m| short(&m.title)));
-    if code.added.len() > MAX_COURSES || !code.added.iter().all(valid) || !few || calendars.clone().count() > calendars::MAX || !calendars.clone().all(|c| short(&c.name) && short(&c.host)) {
+    let few = few && [&code.important, &code.hidden_classes].into_iter().all(|l| l.len() <= MAX_HIDDEN && l.iter().all(|m| short(&m.title)));
+    if code.added.len() > MAX_COURSES || !code.added.iter().all(valid) || !few || code.calendars.len() > calendars::MAX || !code.calendars.iter().all(|c| short(&c.name) && short(&c.host)) {
         return Err(bad.into());
     }
     for c in &mut code.added {
@@ -163,29 +228,18 @@ pub fn import(p: &Paths, text: &str, now: i64) -> Result<Imported, String> {
     let cfg = Config::load(p)?;
     let here = own(&cfg);
     let mut lists: Vec<(String, Titles)> = Vec::new();
-    match code.calendars {
-        // Before version 3.1 a code had one list for everything.
-        None => {
-            lists.extend(here.iter().map(|c| c.id.clone()).chain([calendars::ADDED.into()]).map(|id| (id, code.hidden.clone())));
-            if cfg.calendars.is_empty() {
-                lists.push((calendars::FIRST.into(), code.hidden)); // for the calendar that comes later
-            }
-        }
-        Some(there) => {
-            let ids = match (&there[..], cfg.calendars.is_empty()) {
-                ([_], true) => vec![Some(calendars::FIRST.to_string())], // likewise
-                _ => matches(&there, &here),
-            };
-            for (c, id) in there.into_iter().zip(ids) {
-                match id {
-                    Some(id) => lists.push((id, c.hidden)),
-                    None if !c.hidden.is_empty() => done.unknown.push(printable(&c.name)),
-                    None => {}
-                }
-            }
-            lists.push((calendars::ADDED.into(), code.hidden_added));
+    let ids = match (&code.calendars[..], cfg.calendars.is_empty()) {
+        ([_], true) => vec![Some(calendars::FIRST.to_string())], // for the calendar that comes later
+        _ => matches(&code.calendars, &here),
+    };
+    for (c, id) in code.calendars.into_iter().zip(ids) {
+        match id {
+            Some(id) => lists.push((id, c.hidden)),
+            None if !c.hidden.is_empty() => done.unknown.push(printable(&c.name)),
+            None => {}
         }
     }
+    lists.push((calendars::ADDED.into(), code.hidden_added));
     done.hidden = lists.iter().flat_map(|(_, titles)| titles).collect::<BTreeSet<_>>().len();
     // Marks have no calendar: those of the courses taken over here are replaced, and those of
     // calendars that are only shown stay as they are, like the marks of courses only this device has.
@@ -194,11 +248,9 @@ pub fn import(p: &Paths, text: &str, now: i64) -> Result<Imported, String> {
     let shown = titles_in(p, &cfg, |c| !c.mine);
     let mut classes = Vec::new();
     for (file, new, count) in [(marks::HIDDEN, code.hidden_classes, &mut done.hidden_classes), (marks::IMPORTANT, code.important, &mut done.important)] {
-        if let Some(new) = new {
-            let new: Marks = new.into_iter().filter(|m| m.start > now - marks::KEEP && (taken.contains(&m.title) || !shown.contains(&m.title))).collect();
-            *count = new.iter().filter(|m| m.start > now).count();
-            classes.push((file, new));
-        }
+        let new: Marks = new.into_iter().filter(|m| m.start > now - marks::KEEP && (taken.contains(&m.title) || !shown.contains(&m.title))).collect();
+        *count = new.iter().filter(|m| m.start > now).count();
+        classes.push((file, new));
     }
     added::modify(p, now, |list| {
         list.retain(|c| !coming.iter().any(|n| n.id == c.id));
@@ -215,7 +267,19 @@ pub fn import(p: &Paths, text: &str, now: i64) -> Result<Imported, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::added::Session;
+
+    /// The JSON in a packed code.
+    fn json(code: &str) -> String {
+        let mut out = String::new();
+        ZlibDecoder::new(&BASE64.decode(code.strip_prefix(PACKED).unwrap()).unwrap()[..]).read_to_string(&mut out).unwrap();
+        out
+    }
+
+    fn packed(json: &str) -> String {
+        let mut zlib = ZlibEncoder::new(Vec::new(), Compression::best());
+        zlib.write_all(json.as_bytes()).unwrap();
+        format!("{PACKED}{}", BASE64.encode(zlib.finish().unwrap()))
+    }
 
     #[test]
     fn courses_travel_between_devices() {
@@ -237,17 +301,17 @@ mod tests {
         store::save_hidden(&a, &[hide("1", "X"), hide("2", "Partner's")].into()).unwrap();
         store::save_hidden(&b, &[hide("1", "Y"), hide("2", "Z")].into()).unwrap();
         let code = export(&a, 1000).unwrap();
-        assert!(!code.contains("secret") && !code.contains("Partner"));
-        assert_eq!(import(&b, &format!("  {code}\n"), 1000), Ok(Imported { added: 2, hidden: 1, ..Imported::default() }));
+        assert!(!json(&code).contains("secret") && !json(&code).contains("Partner"));
+        let (start, end) = code.split_at(30);
+        assert_eq!(import(&b, &format!("  {start}\n{end}\n"), 1000), Ok(Imported { added: 2, hidden: 1, ..Imported::default() }));
         let mut ids: Vec<_> = added::load(&b).into_iter().map(|c| (c.id.clone(), c.last_end())).collect();
         ids.sort();
         assert_eq!(ids, [("p-1".to_string(), 2000), ("p-2".into(), 2000), ("p-3".into(), 2000)]);
         assert_eq!(store::load_hidden(&b), [hide("1", "X"), hide("2", "Z"), ("added".to_string(), Titles::new())].into());
-        // A code from version 3.0.
-        let v = serde_json::json!({"todayclasses": 1, "hidden": ["Old"], "added": []}).to_string();
-        assert_eq!(import(&b, &v, 1000), Ok(Imported { added: 0, hidden: 1, ..Imported::default() }));
-        assert_eq!(store::load_hidden(&b), [hide("1", "Old"), hide("2", "Z"), hide("added", "Old")].into());
-        for wrong in ["", "hello", &code[..code.len() - 5], &code.replace("pasted", "other"), &code.replace("\"todayclasses\":1", "\"todayclasses\":2")] {
+        for other in ["{\"todayclasses\":1,\"hidden\":[],\"added\":[]}", &code.replace(PACKED, "TC3:")] {
+            assert!(import(&b, other, 1000).unwrap_err().contains("another version"));
+        }
+        for wrong in ["", "hello", &code[..code.len() - 5], &packed(&json(&code).replace("pasted", "other"))] {
             assert!(import(&b, wrong, 1000).is_err());
         }
         assert_eq!(added::load(&b).len(), 3);
@@ -268,7 +332,7 @@ mod tests {
         };
         let there = device("a", &[("1", "UTU", "u.fi", true), ("2", "AMK", "t.fi", true), ("3", "AMK 2", "t.fi", true)], &[("1", "Seminar"), ("3", "Lab"), ("added", "Extra")]);
         let code = export(&there, 1).unwrap();
-        assert!(!code.contains("secret") && !code.contains("https:"));
+        assert!(!json(&code).contains("secret") && !json(&code).contains("https:"));
         let hidden = |p: &Paths| store::load_hidden(p).into_iter().filter(|(_, t)| !t.is_empty()).map(|(id, t)| format!("{id}:{}", t.into_iter().collect::<String>())).collect::<Vec<_>>().join(" ");
         // The same calendars in another order: "Seminar" stays visible in the others.
         let b = device("b", &[("1", "AMK 2", "t.fi", true), ("2", "UTU", "u.fi", true), ("5", "AMK", "t.fi", true)], &[("5", "Before")]);
@@ -319,25 +383,55 @@ mod tests {
             set(&b, file, title, now + 300);
         }
         let code = export(&a, now).unwrap();
-        assert!(!code.contains("Dance") && !code.contains("own.ics"));
-        // Without the marks, as from version 3.2: none change.
-        let mut old: serde_json::Value = serde_json::from_str(&code).unwrap();
-        old.as_object_mut().unwrap().retain(|k, _| k != "important" && k != "hidden_classes");
-        import(&b, &old.to_string(), now).unwrap();
-        assert_eq!((seen(&b, marks::IMPORTANT), seen(&b, marks::HIDDEN)), ("Physics+300 Physics 2+300".into(), "Algebra+300 Only here+300".into()));
-
+        assert!(!json(&code).contains("Dance") && !json(&code).contains("own.ics"));
+        let mut other: serde_json::Value = serde_json::from_str(&json(&code)).unwrap();
         let done = import(&b, &code, now).unwrap();
         assert_eq!((done.important, done.hidden_classes), (1, 1));
         assert_eq!(done.text(), "0 courses added or updated, 0 courses hidden, 1 class hidden, 1 class marked as important, as on the other device.");
         assert_eq!((seen(&b, marks::IMPORTANT), seen(&b, marks::HIDDEN)), ("Algebra+100 Physics 2+300".into(), "Only here+300 Physics+200".into()));
         // A code can't mark what this device only shows, or bring old marks back.
         for (title, start) in [("Dance", now + 1), ("Algebra", now - marks::KEEP)] {
-            old["important"] = serde_json::json!([{ "title": title, "start": start }]);
-            assert_eq!(import(&b, &old.to_string(), now).unwrap().important, 0);
+            other["important"] = serde_json::json!([{ "title": title, "start": start }]);
+            assert_eq!(import(&b, &packed(&other.to_string()), now).unwrap().important, 0);
             assert_eq!(seen(&b, marks::IMPORTANT), "Physics 2+300");
         }
-        old["important"] = serde_json::json!([{ "title": "x".repeat(MAX_TEXT + 1), "start": now }]);
-        assert!(import(&b, &old.to_string(), now).is_err());
+        other["important"] = serde_json::json!([{ "title": "x".repeat(MAX_TEXT + 1), "start": now }]);
+        assert!(import(&b, &packed(&other.to_string()), now).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_term_of_classes_makes_a_short_code() {
+        let dir = std::env::temp_dir().join(format!("todayclasses-transfer-short-{}", std::process::id()));
+        let paths = |n: &str| Paths { config: dir.join(n), data: dir.join(n), cache: dir.join(n) };
+        let (a, b, now) = (paths("a"), paths("b"), 1_800_000_000);
+        let rooms = ["R101, First Building", "R202, Second Building", ""];
+        // Not in order, and one with odd seconds.
+        let mut sessions: Vec<Session> = (0..30).map(|i| Session { start: now + 200_000 * (i + 1), end: now + 200_000 * (i + 1) + 5400, location: rooms[i as usize % 3].into() }).collect();
+        sessions.swap(3, 20);
+        sessions[5].end += 7;
+        let course = AddedCourse {
+            id: "p-1".into(), title: "Example Course".into(), source: "pasted".into(), link: None, realisation_id: None, offering: "EX1000-3001".into(),
+            university: "Example Univérsity".into(), sessions, added: now, checked: now, check_error: None,
+        };
+        added::save(&a, std::slice::from_ref(&course)).unwrap();
+        let code = export(&a, now).unwrap();
+        assert!(code.len() < 700, "{}", code.len());
+        import(&b, &code, now).unwrap();
+        assert_eq!(serde_json::to_string(&added::load(&b)).unwrap(), serde_json::to_string(&[&course]).unwrap());
+        // A wrong character, or numbers that make no sense.
+        let middle = code.len() / 2;
+        let wrong = if code.as_bytes()[middle] == b'A' { "B" } else { "A" };
+        assert!(import(&b, &format!("{}{wrong}{}", &code[..middle], &code[middle + 1..]), now).is_err());
+        for at in [serde_json::json!([[now, 60, 9]]), serde_json::json!([[i64::MAX, 60, 0]]), serde_json::json!(vec![(1, 1, 0); MAX_SESSIONS + 1])] {
+            let mut v: serde_json::Value = serde_json::from_str(&json(&code)).unwrap();
+            v["times"][0]["at"] = at;
+            assert!(import(&b, &packed(&v.to_string()), now).is_err());
+            v["times"] = serde_json::json!([]);
+            assert!(import(&b, &packed(&v.to_string()), now).is_err());
+        }
+        // Small, but endless when unpacked.
+        assert!(import(&b, &packed(&" ".repeat(MAX_CODE + 1)), now).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -349,7 +443,9 @@ mod tests {
         let code = |change: &dyn Fn(&mut serde_json::Value)| {
             let mut c = serde_json::json!({"id": "l-1", "title": "A", "source": "link", "link": guide, "realisation_id": "9", "sessions": [{"start": 2000, "end": 3000}], "added": 1, "checked": 1});
             change(&mut c);
-            import(&p, &serde_json::json!({"todayclasses": 1, "hidden": [], "added": [c]}).to_string(), 1000)
+            let times: Vec<Times> = vec![Times::pack(&serde_json::from_value::<Vec<Session>>(c["sessions"].take()).unwrap())];
+            c["sessions"] = serde_json::json!([]);
+            import(&p, &packed(&serde_json::json!({"added": [c], "times": times, "calendars": [], "hidden_added": [], "important": [], "hidden_classes": []}).to_string()), 1000)
         };
         assert_eq!(code(&|_| ()).unwrap().added, 1);
         for (key, value) in [
