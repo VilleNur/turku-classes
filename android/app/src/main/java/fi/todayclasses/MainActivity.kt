@@ -385,6 +385,18 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
         }
     }
 
+    val courseRow: @Composable (Course) -> Unit = { c ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(c.title, color = if (c.hidden) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
+                val origin = when (c.origin) { "pasted" -> " · pasted"; "link" -> " · from a course page"; else -> if (agenda!!.calendars.size > 1) " · ${c.calendarName}" else "" }
+                Text("${c.sessions} left$origin" + if (c.hidden) " · hidden" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            c.addedId?.let { id -> TextButton({ act("Deleted ${c.title}.") { Core.remove(ctx, id) } }, enabled = !busy) { Text("Delete") } }
+            Switch(!c.hidden, { on -> act { Core.hideCourse(ctx, c.title, listOf(c.calendar), !on) } }, enabled = !busy)
+        }
+    }
+
     Scaffold(
         topBar = { TopAppBar(title = { Text("Settings") }, actions = { TextButton(onClick = close) { Text("Done") } }) },
     ) { pad ->
@@ -402,8 +414,7 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
                     Button({ dialog = "calendar" }, Modifier.padding(top = 8.dp), enabled = !busy) { Text("Add link") }
                 } else {
                     calendars.forEach { c -> CalendarRow(c, several) { dialog = "calendar ${c.id}" } }
-                    if (several && agenda!!.courses.any { it.addedId != null }) CalendarRow(agenda!!.added, true) { dialog = "calendar added" }
-                    if (several) Text("Reminders use only the calendars marked as My classes. The others are just shown, in lighter text.", Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (several) Text("Reminders use only what is marked as My classes. The rest is just shown, in lighter text.", Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     if (calendars.size < agenda!!.maxCalendars) FilledTonalButton({ dialog = "calendar" }, Modifier.padding(top = 4.dp), enabled = !busy) { Text("Add another calendar") }
                 }
                 Section("Add a single course")
@@ -433,17 +444,10 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
                 if (agenda?.courses.isNullOrEmpty()) Text("No courses yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (agenda?.hidden?.isNotEmpty() == true) FilledTonalButton(openHidden, Modifier.padding(bottom = 4.dp)) { Text("See everything hidden") }
             }
-            items(agenda?.courses.orEmpty(), key = { it.calendar + "|" + it.title }) { c ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(c.title, color = if (c.hidden) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
-                        val origin = when (c.origin) { "pasted" -> " · pasted"; "link" -> " · from a course page"; else -> if (agenda!!.calendars.size > 1) " · ${c.calendarName}" else "" }
-                        Text("${c.sessions} left$origin" + if (c.hidden) " · hidden" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    c.addedId?.let { id -> TextButton({ act("Deleted ${c.title}.") { Core.remove(ctx, id) } }, enabled = !busy) { Text("Delete") } }
-                    Switch(!c.hidden, { on -> act { Core.hideCourse(ctx, c.title, listOf(c.calendar), !on) } }, enabled = !busy)
-                }
-            }
+            val (separate, fromCalendars) = agenda?.courses.orEmpty().partition { it.addedId != null }
+            items(fromCalendars, key = { it.calendar + "|" + it.title }) { courseRow(it) }
+            if (separate.isNotEmpty() && agenda?.several == true) item { CalendarRow(agenda!!.added, true) { dialog = "calendar added" } }
+            items(separate, key = { it.calendar + "|" + it.title }) { courseRow(it) }
             item {
                 Section("About")
                 val version = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }

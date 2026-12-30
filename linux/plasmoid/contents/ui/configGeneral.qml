@@ -157,6 +157,72 @@ KCM.SimpleKCM {
         }
     }
 
+    // A course with its tick, and a cross if it was added separately.
+    component CourseRow: QQC2.ItemDelegate {
+        id: entry
+        required property var modelData
+        Layout.fillWidth: true
+        onClicked: {
+            check.toggle();
+            page.setHidden(modelData, !check.checked);
+        }
+
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+            QQC2.CheckBox {
+                id: check
+                checked: !entry.modelData.hidden
+                onToggled: page.setHidden(entry.modelData, !checked)
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: entry.modelData.title
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: entry.modelData.hidden ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    text: {
+                        const e = page.checkErrors[entry.modelData.added_id || ""];
+                        return e ? i18n("Could not check for changes: %1", e) : "";
+                    }
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: Kirigami.Theme.neutralTextColor
+                    font: Kirigami.Theme.smallFont
+                }
+            }
+            QQC2.Label {
+                visible: text !== ""
+                text: page.originText(entry.modelData)
+                textFormat: Text.PlainText
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+            }
+            QQC2.Label {
+                text: i18np("%1 class left", "%1 classes left", entry.modelData.sessions)
+                color: Kirigami.Theme.disabledTextColor
+            }
+            QQC2.ToolButton {
+                visible: !!entry.modelData.added_id
+                icon.name: "edit-delete-remove"
+                display: QQC2.AbstractButton.IconOnly
+                text: i18n("Remove this course")
+                QQC2.ToolTip.text: text
+                QQC2.ToolTip.visible: hovered
+                onClicked: {
+                    removeCourseDialog.course = entry.modelData;
+                    removeCourseDialog.open();
+                }
+            }
+        }
+    }
+
     // Places instead of hours from UTC, which would be wrong after the clocks change.
     property string savedZone: ""
     readonly property var zones: [
@@ -341,38 +407,9 @@ KCM.SimpleKCM {
                 }
             }
 
-            // They are in no calendar, so their names say which ones they are.
-            ColumnLayout {
-                visible: page.severalSources && page.status.has_courses
-                spacing: 0
-                RowLayout {
-                    QQC2.Label {
-                        text: i18n("Courses added separately")
-                        elide: Text.ElideRight
-                        font.bold: true
-                        Layout.preferredWidth: Kirigami.Units.gridUnit * 11
-                    }
-                    Look {
-                        calendarId: "added"
-                        colour: page.status ? page.status.added_look.colour : ""
-                        mine: !page.status || page.status.added_look.mine
-                    }
-                }
-                QQC2.Label {
-                    readonly property var added: page.courses.filter(c => c.added_id)
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: Kirigami.Units.gridUnit * 26
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-                    font: Kirigami.Theme.smallFont
-                    color: Kirigami.Theme.disabledTextColor
-                    text: added.map(c => c.title).join(", ") + "  ·  "
-                        + i18np("%1 class ahead", "%1 classes ahead", added.reduce((n, c) => n + c.sessions, 0))
-                }
-            }
             Hint {
                 visible: page.severalSources
-                text: i18n("Reminders and the countdown use only the calendars marked as My classes. The others are just shown, in lighter text.")
+                text: i18n("Reminders and the countdown use only what is marked as My classes. The rest is just shown, in lighter text.")
             }
         }
 
@@ -386,71 +423,28 @@ KCM.SimpleKCM {
             text: i18n("Untick a course to hide it, also from notifications. Courses you added disappear after their last class.")
         }
         Repeater {
-            model: page.courses
-            delegate: QQC2.ItemDelegate {
-                id: entry
-                required property var modelData
-                Layout.fillWidth: true
-                onClicked: {
-                    check.toggle();
-                    page.setHidden(modelData, !check.checked);
-                }
-
-                contentItem: RowLayout {
-                    spacing: Kirigami.Units.largeSpacing
-                    QQC2.CheckBox {
-                        id: check
-                        checked: !entry.modelData.hidden
-                        onToggled: page.setHidden(entry.modelData, !checked)
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-                        QQC2.Label {
-                            Layout.fillWidth: true
-                            text: entry.modelData.title
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
-                            color: entry.modelData.hidden ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
-                        }
-                        QQC2.Label {
-                            Layout.fillWidth: true
-                            visible: text !== ""
-                            text: {
-                                const e = page.checkErrors[entry.modelData.added_id || ""];
-                                return e ? i18n("Could not check for changes: %1", e) : "";
-                            }
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            color: Kirigami.Theme.neutralTextColor
-                            font: Kirigami.Theme.smallFont
-                        }
-                    }
-                    QQC2.Label {
-                        visible: text !== ""
-                        text: page.originText(entry.modelData)
-                        textFormat: Text.PlainText
-                        color: Kirigami.Theme.disabledTextColor
-                        font: Kirigami.Theme.smallFont
-                    }
-                    QQC2.Label {
-                        text: i18np("%1 class left", "%1 classes left", entry.modelData.sessions)
-                        color: Kirigami.Theme.disabledTextColor
-                    }
-                    QQC2.ToolButton {
-                        visible: !!entry.modelData.added_id
-                        icon.name: "edit-delete-remove"
-                        display: QQC2.AbstractButton.IconOnly
-                        text: i18n("Remove this course")
-                        QQC2.ToolTip.text: text
-                        QQC2.ToolTip.visible: hovered
-                        onClicked: {
-                            removeCourseDialog.course = entry.modelData;
-                            removeCourseDialog.open();
-                        }
-                    }
-                }
+            model: page.courses.filter(c => !c.added_id)
+            delegate: CourseRow {}
+        }
+        RowLayout {
+            visible: page.severalSources && page.status.has_courses
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            QQC2.Label {
+                text: i18n("Courses added separately")
+                elide: Text.ElideRight
+                font.bold: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 11
             }
+            Look {
+                calendarId: "added"
+                colour: page.status ? page.status.added_look.colour : ""
+                mine: !page.status || page.status.added_look.mine
+            }
+        }
+        Repeater {
+            model: page.courses.filter(c => c.added_id)
+            delegate: CourseRow {}
         }
         QQC2.Label {
             visible: !page.loading && page.courses.length === 0
