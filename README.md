@@ -79,7 +79,7 @@ It installs only for you and doesn't need the administrator password. Then:
 
 1. **Show it:** the tray icon appears after you log out and in. For the desktop, right-click it, choose
    *Add or Manage Widgets* and pick Turku Classes.
-2. **Set it up:** right-click the icon or widget, choose *Configure*, and paste your calendar link under *Timetable*.
+2. **Set it up:** right-click the icon or widget, choose *Configure*, and paste your calendar link.
 
 To update, run `git pull` in the `turku-classes` folder and then the installer again. `linux/uninstall.sh` removes the
 program. All settings and commands are in the [Linux guide](linux/README.md).

@@ -8,11 +8,6 @@ ConfigModel {
         source: "configGeneral.qml"
     }
     ConfigCategory {
-        name: i18n("Courses")
-        icon: "view-list-details"
-        source: "configCourses.qml"
-    }
-    ConfigCategory {
         name: i18n("Appearance")
         icon: "preferences-desktop-color"
         source: "configAppearance.qml"

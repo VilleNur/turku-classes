@@ -59,6 +59,13 @@ impl Paths {
         }
     }
 
+    /// Creates the folders, so that the widget can watch them before there is anything in them.
+    pub fn create(&self) {
+        for dir in [&self.config, &self.data, &self.cache] {
+            let _ = create_dir(dir); // whoever writes there says what is wrong
+        }
+    }
+
     /// Closes files and folders of earlier versions that other users could read. Only the
     /// program's own: a folder given with TODAYCLASSES_HOME, and links, are left as they are.
     pub fn protect(&self) {

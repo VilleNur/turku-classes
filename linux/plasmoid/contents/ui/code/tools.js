@@ -7,10 +7,8 @@ function shq(s) {
 
 // Shell command for the helper. ~/.local/bin comes first because Plasma's
 // own PATH often lacks it.
-function command(program, args) {
-    const prog = (program || "").trim() || "todayclasses";
-    const quoted = prog.startsWith("~/") ? '"$HOME"/' + shq(prog.slice(2)) : shq(prog);
-    return 'PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH" ' + quoted + " " + args.map(shq).join(" ");
+function command(args) {
+    return 'PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH" todayclasses ' + args.map(shq).join(" ");
 }
 
 // The UTF-8 bytes of a text as hexadecimal digits.

@@ -7,7 +7,6 @@ import "code/tools.js" as Tools
 P5Support.DataSource {
     id: runner
 
-    property string program
     property int count: 0
     property var callbacks: ({})
 
@@ -30,7 +29,7 @@ P5Support.DataSource {
     }
 
     function run(args, cb) {
-        start(Tools.command(program, args), cb);
+        start(Tools.command(args), cb);
     }
 
     // For a calendar link, which is like a password: every program can see the command line of
@@ -50,7 +49,7 @@ P5Support.DataSource {
         const path = decodeURIComponent(file.replace(/^file:\/\//, ""));
         const quoted = Tools.shq(path);
         // Qt lets others read the file, though not open the folder; the program insists on both.
-        start("chmod 600 " + quoted + "; " + Tools.command(program, args.concat("--link-file", path)) + "; code=$?; rm -f " + quoted + "; exit $code", cb);
+        start("chmod 600 " + quoted + "; " + Tools.command(args.concat("--link-file", path)) + "; code=$?; rm -f " + quoted + "; exit $code", cb);
     }
 
     readonly property Component linkFile: Component { Settings {} }

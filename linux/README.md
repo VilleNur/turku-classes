@@ -25,7 +25,7 @@ Then:
   Turku Classes to *Always shown*.
 - **Desktop:** right-click the desktop, choose *Add or Manage Widgets* and pick Turku Classes.
   You can use it in the tray and on the desktop at the same time.
-- **Set up:** right-click the widget, choose *Configure*, open *Timetable*, paste the
+- **Set up:** right-click the widget, choose *Configure*, paste the
   calendar link and click *Save link*. It is tried first, and saved only if it works. Or from a terminal:
   `todayclasses set-url`, which asks for the link
 
@@ -43,7 +43,7 @@ link, cache and hidden-course list.
   - **Hide this class,** only that one, or **Hide the whole course.** *Undo* is there for a while. To bring something back later,
     press the eye at the top, which is there when something is hidden, or `Ctrl`+click anywhere in the widget. Hidden classes are then
     shown faintly. Click one to show it again. The button next to the eye
-    lists everything hidden, also further ahead, with *Show again* for each. Settings > Courses has the same, and Settings > Appearance can turn
+    lists everything hidden, also further ahead, with *Show again* for each. Settings > Timetable has the same, and Settings > Appearance can turn
     `Ctrl`+click off. A hidden class stays hidden if it is moved.
 - **An orange dot** is on a class that was moved, added, cancelled or got another room in the last week. Its details tell what
   changed. Only for *My classes*.
@@ -57,7 +57,7 @@ link, cache and hidden-course list.
 - **Classes in progress** get a highlight and a progress bar. Cancelled
   classes are struck through. 
 - **Rooms** are shown in short: *Edu2* for *Edu2, Luentosali Edu2*, and *EDU_K1022 +1* for two rooms.
-- **Courses** (in Settings): untick a course to hide it from the agenda, tooltip and reminders. Only in that calendar: the
+- **Courses** (in Settings > Timetable): untick a course to hide it from the agenda, tooltip and reminders. Only in that calendar: the
   same course in a partner's calendar stays.
 
 ### The week
@@ -73,7 +73,7 @@ in a narrow widget: make it wider for columns. The tray's pop-up can be made lar
 
 ### Several calendars
 
-Settings > Timetable > **Add another calendar…**, up to five. Each has a name, a colour and a box for *My classes*:
+Settings > Timetable > **Add calendar…**, up to five. Each has a name, a colour and a box for *My classes*:
 
 - **Colour:** a bar beside its classes. A class that is in two calendars is shown once, with both colours.
 - **My classes:** reminders, change notices, the countdown and the tooltip use only these calendars. The others are just
@@ -84,7 +84,7 @@ If one calendar can't be updated, the others still are, and the message says whi
 
 ### Adding courses besides the calendars
 
-Settings > Courses > **Add course…** offers two ways:
+Settings > Timetable > **Add course…** offers two ways. Every Turku Classes widget shows the course at once:
 
 - **Course Link:** paste a course page from the
   [University of Turku](https://opas.peppi.utu.fi) or [Åbo Akademi](https://studiehandboken.abo.fi) study guide
@@ -106,7 +106,7 @@ failed, the list says why under its name; the saved times stay.
 ### The same courses on another device
 
 The calendar link gives every device the same timetable, but added courses, hidden ones and important marks are kept on each one.
-Settings > Courses > **Other devices** copies them as a code to paste on the other computer or phone (there:
+Settings > Timetable > **Other devices** copies them as a code to paste on the other computer or phone (there:
 Settings > Other devices). Added courses are added or updated, and hidden courses, hidden classes and important marks become the same
 (for *My classes*). Courses that only the receiving device has stay. The code never contains the calendar link. Both devices need
 version 3.4 or later: the code became much shorter then, and older ones are not read. In a terminal:

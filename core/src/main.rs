@@ -207,6 +207,7 @@ fn main() -> ExitCode {
 
 fn run(o: &Opts) -> Result<(), String> {
     let p = Paths::new();
+    p.create();
     p.protect();
     match o.cmd.as_str() {
         "help" => println!("{HELP}"),

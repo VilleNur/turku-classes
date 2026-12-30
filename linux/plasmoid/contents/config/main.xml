@@ -4,10 +4,6 @@
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
   <kcfgfile name=""/>
   <group name="General">
-    <entry name="command" type="String">
-      <label>Helper program; ~/.local/bin is searched first</label>
-      <default>todayclasses</default>
-    </entry>
     <entry name="days" type="Int">
       <label>Teaching days shown; 0 = automatic</label>
       <default>0</default>
@@ -31,10 +27,6 @@
     </entry>
     <entry name="badgeMinutes" type="Int">
       <default>60</default>
-    </entry>
-    <entry name="coursesRevision" type="Int">
-      <label>Bumped by the Courses page so the agenda reloads at once</label>
-      <default>0</default>
     </entry>
   </group>
   <group name="Appearance">

@@ -1,4 +1,7 @@
+import QtCore
+import QtQml
 import QtQuick
+import Qt.labs.folderlistmodel
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
@@ -194,7 +197,6 @@ PlasmoidItem {
 
     Runner {
         id: exec
-        program: root.cfg.command
     }
 
     function agendaArgs(offline) {
@@ -302,9 +304,38 @@ PlasmoidItem {
         root.poll(true);
     }
 
+    // Whatever changes the program's files, such as another widget, the settings or a terminal,
+    // shows here at once. The program has made the folders by the time it first answers.
+    Instantiator {
+        active: root.agenda !== null
+        model: [
+            { place: StandardPaths.GenericConfigLocation, file: "config.toml" },
+            { place: StandardPaths.GenericDataLocation, file: "*.json" },
+            { place: StandardPaths.GenericCacheLocation, file: "calendar.json" }
+        ]
+        delegate: FolderListModel {
+            required property var modelData
+            property bool seen: false
+            folder: StandardPaths.writableLocation(modelData.place) + "/todayclasses"
+            nameFilters: [modelData.file]
+            showDirs: false
+            onStatusChanged: {
+                if (status !== FolderListModel.Ready)
+                    return;
+                if (seen)   // the first time is only the list being ready
+                    changeDelay.restart();
+                seen = true;
+            }
+        }
+    }
+    Timer {
+        id: changeDelay
+        interval: 200
+        onTriggered: root.poll(true)
+    }
+
     Connections {
         target: Plasmoid.configuration
-        function onCoursesRevisionChanged() { root.poll(true); }
         function onTimezoneChanged() { root.poll(true); }
         function onWeekDaysChanged() { root.poll(true); }
     }

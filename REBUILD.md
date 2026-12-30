@@ -56,8 +56,10 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | The code for other devices carries important marks and hidden classes too, but not those of calendars that are only shown (3.3) | The devices can be made the same. Whose calendar is shown is each device's own matter |
 | The code for other devices is compressed, and codes from before 3.4 are not read (3.4) | Asked for: two added courses with 58 classes made 5,300 characters, now about 700. Each room is written once and each class as the time since the one before, then zlib and base64. The course link alone would be a bit shorter still, but would need the network and could fail. flate2 and base64 came with ureq already |
 | Changes are found by comparing downloads, without the calendar's own ids | A class that disappears and one of the same course within 7 days counts as moved. Simple, and works for course pages too |
-| Settings pages: Timetable (link, time zone), Courses, Appearance, Notifications (2.2, 2026-12-27) | Each option is where its effect is. Icon and pop-up options are hidden on the desktop widget, which has neither. Same wording style as the battery widget: sentence case, British spelling, "class" not "session" |
-| An unknown time zone is reported while typing | It would otherwise replace the whole timetable with an error |
+| Settings pages: Timetable (calendars, courses, time zone), Appearance, Notifications (2.2; one page for calendars and courses since 3.4) | Each option is where its effect is. Icon and pop-up options are hidden on the desktop widget, which has neither. Same wording style as the battery widget: sentence case, British spelling, "class" not "session" |
+| The time zone is chosen from a list of places (3.4) | Hours from UTC would be wrong after the clocks change, and a typed name could be misspelt. One typed in an earlier version stays in the list |
+| No setting for where the program is (removed in 3.4) | The widget looks in `~/.local/bin`, `~/.cargo/bin` and the usual folders, which is where it is installed |
+| Each widget watches the program's files with a `FolderListModel` and reads them again after a change (3.4) | A counter in the widget's settings told only the widget whose settings were open, so the others showed a new course up to a minute later. This also notices the terminal. The program creates its folders when it starts, as a folder that isn't there can't be watched |
 | The Stream Deck key lives here, not with the other Stream Deck plugins (since 2026-12-28) | It is useless without Turku Classes, and reads its JSON and watches its files, so both can change in one commit. Not a repository of its own or a submodule: more to clone and update for one key |
 | The key gets its core (`deck-sdk`) from the public `Ville-opendeck-plugins`, in one exact version (since 2026-12-30) | No second copy to keep right, and nobody has to clone that repository next to this one. A change to the core reaches the key only when `rev` in `streamdeck/Cargo.toml` is changed, so it can't break the key by surprise. Only a computer that builds the key needs it: `linux/install.sh` and `todayclasses-sync` leave the key alone |
 | The key shows a short course name, and nothing twice (1.1, 2026-12-28) | Asked for. A full name with its code made the text small, and the start was on two lines. Two courses that would look the same keep more of their names |
@@ -99,7 +101,7 @@ Tapping a room to see it on a map. Own events beside the classes, such as a meet
 
 ## How to check a rebuild
 
-1. `cargo test` in `core/`, `qmltestrunner -input linux/tests` and `android/build.sh check`; `tests/fixtures/sample.ics` has the difficult cases. GitHub runs the tests after every push (`.github/workflows/`).
+1. `cargo test` in `core/`, `qmltestrunner -input linux/tests` and `android/build.sh check`; `tests/fixtures/sample.ics` has the difficult cases. The widget also runs without Plasma: `plasmawindowed` in `dbus-run-session` with `QT_QPA_PLATFORM=offscreen` and another `HOME`. GitHub runs the tests after every push (`.github/workflows/`).
 2. Use `TODAYCLASSES_HOME` for a test folder, so the real courses aren't touched.
 3. Compare a real week with the university's own calendar.
 4. Import a UTU course and one that Åbo Akademi teaches.
