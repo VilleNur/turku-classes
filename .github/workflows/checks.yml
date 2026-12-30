@@ -17,13 +17,6 @@ jobs:
         with:
           persist-credentials: false
           path: turku-classes
-      # The version of the SDK that the key was last tested with, see streamdeck/README.md.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: VilleNur/Ville-opendeck-plugins
-          ref: d11e562f7a3fd80ea0a1811c2f644f35d89853dc
-          path: opendeck-plugins
       - name: Tools
         run: |
           rustup toolchain install 1.101.0 --profile minimal --component clippy

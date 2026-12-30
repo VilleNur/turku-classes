@@ -9,15 +9,8 @@ id=dev.deckplugins.nextclass.sdPlugin
 dest=${XDG_CONFIG_HOME:-$HOME/.config}/opendeck/plugins/$id
 
 command -v cargo >/dev/null || { echo "Rust is missing: sudo pacman -S rust"; exit 1; }
-if [[ ! -f ../../opendeck-plugins/sdk/Cargo.toml ]]; then
-    echo "The key needs the Ville-opendeck-plugins repository next to this one, in a folder called opendeck-plugins:"
-    echo "  git clone https://github.com/VilleNur/Ville-opendeck-plugins.git '$(realpath ../..)/opendeck-plugins'"
-    exit 1
-fi
-
 cargo build --release --locked || {
-    echo "Building failed, so nothing was installed or changed. If it says that Cargo.lock needs to be updated, the" >&2
-    echo "opendeck-plugins folder has another version than this key was tested with: see README.md." >&2
+    echo "Building failed, so nothing was installed or changed." >&2
     exit 1
 }
 rm -rf "${dest:?}"

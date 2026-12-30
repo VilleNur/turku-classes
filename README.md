@@ -105,18 +105,15 @@ its room.
 Press the key to see the classes after it, and hold it to go back to the next one. Shortly before a class it counts down,
 and during the class it shows how much is left. It also works on the dials of a Stream Deck +.
 
-It is optional and gets the timetable from the Linux version, so install that first. Building it also needs a second
-project, [Ville's OpenDeck plugins](https://github.com/VilleNur/Ville-opendeck-plugins), because the key shares some code with
-them. In the folder that has `turku-classes`:
+It is optional and gets the timetable from the Linux version, so install that first. In the folder that has `turku-classes`:
 
 ```bash
-git clone https://github.com/VilleNur/Ville-opendeck-plugins.git opendeck-plugins
 turku-classes/streamdeck/install.sh
 ```
 
-Keep the name `opendeck-plugins` at the end, because the key looks for a folder with that name. You don't have to install the
-other plugins, but they may interest you too: weather, volume, timers and a system monitor, for example. More in the
-[Stream Deck guide](streamdeck/README.md).
+More in the [Stream Deck guide](streamdeck/README.md). The key shares some code with [Ville's OpenDeck plugins](https://github.com/VilleNur/Ville-opendeck-plugins),
+which is downloaded by itself when the key is built. Those plugins may interest you too: weather, volume, timers and a system
+monitor, for example.
 
 ## Windows
 

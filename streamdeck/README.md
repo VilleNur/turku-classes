@@ -8,25 +8,15 @@ don't need any of this.
 
 ## Install
 
-You need OpenDeck, Turku Classes itself ([linux/](../linux/README.md)) and Rust 1.89 or newer. The key also uses the small SDK of
-[Ville's OpenDeck plugins](https://github.com/VilleNur/Ville-opendeck-plugins), so clone that repository next to this one, into
-a folder called `opendeck-plugins`:
-
-```
-some folder/
-  turku-classes/      this repository
-  opendeck-plugins/   only its sdk/ folder is used; the other plugins needn't be installed
-```
-
-In that folder:
+You need OpenDeck, Turku Classes itself ([linux/](../linux/README.md)), Git and Rust 1.89 or newer. In the folder that has `turku-classes`:
 
 ```bash
-git clone https://github.com/VilleNur/Ville-opendeck-plugins.git opendeck-plugins
 turku-classes/streamdeck/install.sh
 ```
 
-The key was last tested with commit `d11e562` of opendeck-plugins, which GitHub's own tests use too. If the build says that `Cargo.lock` needs
-to be updated, the SDK there is a newer version: run `git checkout d11e562` in `opendeck-plugins`.
+The first build needs the internet: it downloads the libraries, and the small core of
+[Ville's OpenDeck plugins](https://github.com/VilleNur/Ville-opendeck-plugins), always in the version this key was tested with. You
+don't have to install the other plugins.
 
 Restart OpenDeck the first time, so that **Next Class** appears in its action list, and drag it onto a key or a dial. Run
 the script again after an update; that doesn't need a restart. `install.sh --no-load` leaves the running OpenDeck alone.
@@ -63,7 +53,10 @@ OpenDeck keeps the layout and each key's settings in `~/.config/opendeck/`, not 
 | `dev.deckplugins.nextclass.sdPlugin/` | What OpenDeck reads: manifest, icons, the strip's layout and the settings page |
 
 - `cargo test` runs the tests.
-- `fakedeck` in opendeck-plugins plays OpenDeck's part and saves pictures of the key and the strip, without the device. Give
+- To use a newer core, change `rev` in `Cargo.toml` and run `cargo update deck-sdk`. To try one that isn't published yet, add
+  `--config 'patch."https://github.com/VilleNur/Ville-opendeck-plugins".deck-sdk.path="/path/to/its/sdk"'` to the cargo command,
+  and don't commit the `Cargo.lock` that comes from it.
+- `fakedeck` in [Ville's OpenDeck plugins](https://github.com/VilleNur/Ville-opendeck-plugins) plays OpenDeck's part and saves pictures of the key and the strip, without the device. Give
   it the installed folder, `~/.config/opendeck/plugins/dev.deckplugins.nextclass.sdPlugin`.
 - `NEXTCLASS_NOW` (unix seconds) pins the clock. `TODAYCLASSES_HOME` points `todayclasses` at another data folder, for
   example one using `core/tests/fixtures/sample.ics`.
