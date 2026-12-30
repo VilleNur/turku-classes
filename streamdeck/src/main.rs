@@ -158,7 +158,7 @@ fn find_binary() -> Option<PathBuf> {
 }
 
 /// The files that `todayclasses agenda` reads, found the same way as it does.
-fn source_files(var: impl Fn(&str) -> Option<OsString>) -> [PathBuf; 4] {
+fn source_files(var: impl Fn(&str) -> Option<OsString>) -> [PathBuf; 5] {
     let set = |name: &str| var(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let dir = |name: &str, fallback: &str| match set("TODAYCLASSES_HOME") {
         Some(all) => all,
@@ -167,6 +167,7 @@ fn source_files(var: impl Fn(&str) -> Option<OsString>) -> [PathBuf; 4] {
     [
         dir("XDG_CACHE_HOME", ".cache").join("calendar.json"),
         dir("XDG_DATA_HOME", ".local/share").join("hidden.json"),
+        dir("XDG_DATA_HOME", ".local/share").join("hidden-classes.json"),
         dir("XDG_DATA_HOME", ".local/share").join("added.json"),
         dir("XDG_CONFIG_HOME", ".config").join("config.toml"),
     ]
@@ -1062,7 +1063,7 @@ impl App {
         // Turku Classes only needs to be run when its answer can change: its
         // timetable, hidden or added classes, settings or program changed, or a new day
         // started ("Today"/"Tomorrow" and which days are read). Checking
-        // that is five file dates, instead of starting a program each minute.
+        // that is six file dates, instead of starting a program each minute.
         let source = source_signature();
         let changed = self.last_source.as_ref() != Some(&source);
         let every = if self.failed() { FETCH_EVERY } else { SAFETY_REFETCH };
@@ -1526,19 +1527,19 @@ mod tests {
     #[test]
     fn source_signature_is_stable_until_something_changes(){
         let a = source_signature();
-        assert_eq!(a.len(), 6);
+        assert_eq!(a.len(), 7);
         assert_eq!(a, source_signature());
     }
 
     #[test]
     fn the_files_are_found_like_todayclasses_does() {
         let files = |vars: &[(&str, &str)]| source_files(|name| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.into())).map(|p| p.display().to_string());
-        let usual = ["/h/.cache/todayclasses/calendar.json", "/h/.local/share/todayclasses/hidden.json", "/h/.local/share/todayclasses/added.json", "/h/.config/todayclasses/config.toml"];
+        let usual = ["/h/.cache/todayclasses/calendar.json", "/h/.local/share/todayclasses/hidden.json", "/h/.local/share/todayclasses/hidden-classes.json", "/h/.local/share/todayclasses/added.json", "/h/.config/todayclasses/config.toml"];
         assert_eq!(files(&[("HOME", "/h")]), usual);
         // Empty means not set.
         assert_eq!(files(&[("HOME", "/h"), ("XDG_CACHE_HOME", ""), ("XDG_CONFIG_HOME", ""), ("TODAYCLASSES_HOME", "")]), usual);
         assert_eq!(files(&[("HOME", "/h"), ("XDG_CACHE_HOME", "/c")])[0], "/c/todayclasses/calendar.json");
-        assert_eq!(files(&[("HOME", "/h"), ("XDG_CACHE_HOME", "/c"), ("TODAYCLASSES_HOME", "/t")]), ["/t/calendar.json", "/t/hidden.json", "/t/added.json", "/t/config.toml"]);
+        assert_eq!(files(&[("HOME", "/h"), ("XDG_CACHE_HOME", "/c"), ("TODAYCLASSES_HOME", "/t")]), ["/t/calendar.json", "/t/hidden.json", "/t/hidden-classes.json", "/t/added.json", "/t/config.toml"]);
     }
 
     #[test]
