@@ -76,7 +76,7 @@ KCM.ScrollViewKCM {
         pageMessage.visible = true;
     }
 
-    // The same hidden and added courses on another device.
+    // The same added courses, hidden ones and marks on another device.
     function copyCode() {
         exec.run(["export", "--json"], (code, out, err) => {
             const r = Tools.parse(code, out, err);
@@ -325,7 +325,7 @@ KCM.ScrollViewKCM {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: i18n("Paste the code you copied on the other device. The courses added there are added here too, and the same courses are hidden. Courses you added only here stay.")
+                text: i18n("Paste the code you copied on the other device. The courses added there are added here too, and the same classes are hidden and marked as important. Courses you added only here stay.")
             }
             QQC2.ScrollView {
                 Layout.fillWidth: true

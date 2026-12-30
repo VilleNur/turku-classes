@@ -36,7 +36,8 @@ Commands:
   mark <TITLE>          Mark a class as important; --at says when it begins
   unmark <TITLE>        Remove the mark
   changes               What changed in the timetable during the last week
-  export                Print a code with your hidden and added courses (never the link)
+  export                Print a code with your added courses and what you have hidden
+                        or marked as important (never the link)
   import                Read such a code from stdin (or --text) on another device
 
 Calendars (up to 5; a link is saved only if it works):

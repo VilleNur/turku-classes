@@ -105,10 +105,11 @@ failed, the list says why under its name; the saved times stay.
 
 ### The same courses on another device
 
-The calendar link gives every device the same timetable, but hidden and added courses are kept on each one.
+The calendar link gives every device the same timetable, but added courses, hidden ones and important marks are kept on each one.
 Settings > Courses > **Other devices** copies them as a code to paste on the other computer or phone (there:
-Settings > Other devices). Added courses are added or updated, the hidden list becomes the same (for *My classes*), and courses that only
-the receiving device has stay. The code never contains the calendar link. In a terminal:
+Settings > Other devices). Added courses are added or updated, and hidden courses, hidden classes and important marks become the same
+(for *My classes*). Courses that only the receiving device has stay. The code never contains the calendar link. Hidden classes and
+marks need a version after 3.2 on both devices; an older one skips them. In a terminal:
 `todayclasses export | ssh other-pc todayclasses import`
 
 ### Terminal
@@ -132,7 +133,7 @@ todayclasses remove <ID or NAME>
 todayclasses changes      what changed during the last week
 todayclasses mark "Exam" --at 1798960500      mark a class as important; unmark removes it (--at: its start_ts in agenda --json).
                           hide and show take --at too, for one class
-todayclasses export       code with hidden and added courses; import reads it
+todayclasses export       code with added courses and what is hidden or important; import reads it
 ```
 
 The calendar link is asked for and not written in the command, because commands stay in the shell's history. If a course name begins

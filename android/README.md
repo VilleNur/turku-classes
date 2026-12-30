@@ -36,6 +36,7 @@ versions yourself.
 | `Core.kt` | Asks the Rust program and reads its answers |
 | `Program.kt` | Starts a program and stops it if it takes too long |
 | `MainActivity.kt` | Day list, settings, calendars, adding and hiding courses |
+| `Details.kt` | The details of a class, with its mark and hiding, and the list of everything hidden |
 | `Colours.kt` | The calendars' colours, the same as in the Plasma widget |
 | `Widget.kt` | Home screen widget |
 | `Updates.kt` | Download every 30 minutes, redraw when a class starts or ends and at midnight |

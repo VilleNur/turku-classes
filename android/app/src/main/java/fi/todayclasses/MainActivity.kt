@@ -48,10 +48,16 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,12 +79,17 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -104,7 +115,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun dayColor(far: Boolean) = when {
+internal fun dayColor(far: Boolean) = when {
     !far -> MaterialTheme.colorScheme.primary
     isSystemInDarkTheme() -> FarDark
     else -> FarLight
@@ -113,31 +124,45 @@ private fun dayColor(far: Boolean) = when {
 @Composable
 private fun calendarColour(name: String): Color? = CalendarColours[name]?.let { (light, dark) -> if (isSystemInDarkTheme()) dark else light }
 
-private suspend fun reload(ctx: Context, offline: Boolean = false) = Updates.redraw(ctx, Core.loadAgenda(ctx, offline))
+internal suspend fun reload(ctx: Context, offline: Boolean = false) = Updates.redraw(ctx, Core.loadAgenda(ctx, offline))
 
 @Composable
 private fun App() {
     var settings by rememberSaveable { mutableStateOf(false) }
-    BackHandler(settings) { settings = false }
-    if (settings) SettingsScreen { settings = false } else AgendaScreen { settings = true }
+    var hiddenList by rememberSaveable { mutableStateOf(false) }
+    var showHidden by rememberSaveable { mutableStateOf(false) }
+    BackHandler(settings || hiddenList) { if (hiddenList) hiddenList = false else settings = false }
+    when {
+        hiddenList -> HiddenScreen { hiddenList = false }
+        settings -> SettingsScreen({ settings = false }, { hiddenList = true })
+        else -> AgendaScreen(showHidden, { showHidden = it }, { settings = true }, { hiddenList = true })
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AgendaScreen(openSettings: () -> Unit) {
+private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, openSettings: () -> Unit, openHidden: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val agenda by Core.agenda.collectAsStateWithLifecycle()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    /** The same with the hidden classes, while they are shown. */
+    var withHidden by remember { mutableStateOf<Agenda?>(null) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
 
+    suspend fun load(offline: Boolean) {
+        reload(ctx, offline)
+        withHidden = if (showHidden) Core.loadWithHidden(ctx) else null
+    }
     // Saved timetable at once, then a download if it is due; re-read every 30 s while visible.
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner) {
+    LaunchedEffect(owner, showHidden) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            error = attempt { reload(ctx, offline = true) }
+            error = attempt { load(offline = true) }
             while (true) {
-                error = attempt { reload(ctx) }
+                error = attempt { load(offline = false) }
                 delay(30_000)
             }
         }
@@ -151,10 +176,22 @@ private fun AgendaScreen(openSettings: () -> Unit) {
     val refresh: () -> Unit = {
         scope.launch {
             busy = true
-            error = attempt { Core.forceRefresh(ctx); reload(ctx, offline = true) }
+            error = attempt { Core.forceRefresh(ctx); load(offline = true) }
             busy = false
         }
     }
+    /** Makes a small change and says what went wrong, or [done] with a way back. */
+    fun act(done: String? = null, undo: suspend () -> Unit = {}, block: suspend () -> Unit) {
+        scope.launch {
+            val problem = attempt { block(); load(offline = true) }
+            if (problem != null || done != null) open = null
+            snackbar.currentSnackbarData?.dismiss()
+            if (problem != null) snackbar.showSnackbar(problem, withDismissAction = true)
+            else if (done != null && snackbar.showSnackbar(done, "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) act(block = undo)
+        }
+    }
+    val noneHidden = agenda?.hidden?.isEmpty() == true
+    LaunchedEffect(noneHidden) { if (noneHidden) setShowHidden(false) }
 
     Scaffold(
         topBar = {
@@ -173,12 +210,28 @@ private fun AgendaScreen(openSettings: () -> Unit) {
                         if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = if (a?.lastError != null || a?.warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                     }
                 },
-                actions = { TextButton(onClick = openSettings) { Text("Settings") } },
+                actions = {
+                    // Only when there is something hidden.
+                    if (agenda?.hidden?.isNotEmpty() == true) IconButton({ setShowHidden(!showHidden) }) {
+                        Icon(
+                            painterResource(if (showHidden) R.drawable.ic_eye else R.drawable.ic_eye_off), if (showHidden) "Don't show hidden classes" else "Show hidden classes",
+                            tint = if (showHidden) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = openSettings) { Text("Settings") }
+                },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
-        PullToRefreshBox(busy, { if (agenda?.hasUrl == true) refresh() }, Modifier.padding(pad).fillMaxSize()) {
-            val a = agenda
+        Column(Modifier.padding(pad).fillMaxSize()) {
+        // Above the list and not in it, where it would appear out of sight.
+        if (withHidden != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Hidden classes are shown faintly.", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            TextButton(openHidden) { Text("See list") }
+        }
+        PullToRefreshBox(busy, { if (agenda?.hasUrl == true) refresh() }, Modifier.weight(1f).fillMaxWidth()) {
+            val a = withHidden ?: agenda
             when {
                 error != null -> Message("Something went wrong", error!!)
                 a == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
@@ -191,41 +244,62 @@ private fun AgendaScreen(openSettings: () -> Unit) {
                         item(d.heading) {
                             Text(d.heading, Modifier.padding(top = 18.dp, bottom = 6.dp), color = dayColor(d.far), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                         }
-                        items(d.items) { ClassRow(it, d.far, a.showBars, a.several) }
+                        items(d.items) { ClassRow(it, d.far, a.showBars) { open = Reminders.key(it) } }
                     }
                 }
             }
         }
+        }
+    }
+
+    // Found again after every reload, so it shows a new mark at once and closes when the class is over.
+    val a = withHidden ?: agenda
+    a?.days?.firstNotNullOfOrNull { d -> d.items.find { Reminders.key(it) == open }?.let { d to it } }?.let { (d, i) ->
+        ClassDetails(
+            d, i, a.several, { open = null },
+            mark = { act { Core.setImportant(ctx, i, !i.important) } },
+            hideClass = {
+                if (i.classHidden) act { Core.hideClass(ctx, i.title, i.startTs, false) }
+                else act("Hidden, only this class: ${i.title}", { Core.hideClass(ctx, i.title, i.startTs, false) }) { Core.hideClass(ctx, i.title, i.startTs, true) }
+            },
+            hideCourse = {
+                if (i.courseHidden) act { Core.hideCourse(ctx, i.title, i.calendarIds, false) }
+                else act("Hidden, the whole course: ${i.title}", { Core.hideCourse(ctx, i.title, i.calendarIds, false) }) { Core.hideCourse(ctx, i.title, i.calendarIds, true) }
+            },
+        )
     }
 }
 
 @Composable
-private fun ClassRow(i: Item, far: Boolean, bars: Boolean, several: Boolean) {
-    var open by remember { mutableStateOf(false) }
+private fun ClassRow(i: Item, far: Boolean, bars: Boolean, open: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val on = i.ongoing && i.mine
     val text = when { on -> c.onPrimaryContainer; i.cancelled -> c.outline; else -> c.onSurface }
-    // What a tap shows: whose class it is, the full room and the description.
-    val more = listOf(if (several) i.calendars.joinToString(" + ") else "", if (i.location != i.room) i.location else "", i.description).filter { it.isNotBlank() }.joinToString("\n")
     var m = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
     if (on) m = m.background(c.primaryContainer, RoundedCornerShape(12.dp))
-    if (more.isNotEmpty()) m = m.clickable { open = !open }
-    // Others' classes are only shown, in lighter text.
-    val fade = Modifier.alpha(if (i.mine) 1f else 0.6f)
+    m = m.clickable(onClickLabel = "Details", onClick = open)
+    // Others' classes are only shown, in lighter text. Hidden ones are fainter still.
+    val fade = Modifier.alpha(if (i.hidden) 0.4f else if (i.mine) 1f else 0.6f)
     Row(m.padding(horizontal = if (on) 12.dp else 0.dp, vertical = 9.dp)) {
         if (bars) Column(Modifier.padding(end = 10.dp).width(4.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp))) {
             i.colours.forEach { Box(Modifier.weight(1f).fillMaxWidth().background(calendarColour(it) ?: Color.Transparent)) }
         }
-        Text(i.time, fade.width(108.dp), color = if (on) text else dayColor(far), style = MaterialTheme.typography.bodyLarge.merge(TextStyle(fontFeatureSettings = "tnum")))
+        // 108 dp, and wider with a larger system font, so that a time stays on one line. Android
+        // enlarges small sizes more than large ones: what counts is the text's own, 16 sp.
+        Text(i.time, fade.width(with(LocalDensity.current) { 16.sp.toDp() } * 6.75f), color = if (on) text else dayColor(far), style = MaterialTheme.typography.bodyLarge.merge(TextStyle(fontFeatureSettings = "tnum")))
         Column(fade.weight(1f)) {
-            Text(i.title + if (i.cancelled) "  (cancelled)" else "", color = text, style = MaterialTheme.typography.bodyLarge, textDecoration = if (i.cancelled) TextDecoration.LineThrough else null)
+            Text(i.name, color = text, style = MaterialTheme.typography.bodyLarge, fontWeight = if (i.important) FontWeight.Bold else null, textDecoration = if (i.cancelled) TextDecoration.LineThrough else null)
             if (i.room.isNotEmpty()) Text(i.room, color = if (on) text else c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            if (open) Text(more, Modifier.padding(top = 6.dp), color = text, style = MaterialTheme.typography.bodyMedium)
             if (i.ongoing) {
                 val now = System.currentTimeMillis() / 1000
                 LinearProgressIndicator({ i.progress(now) }, Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         }
+        if (i.hidden) Icon(painterResource(R.drawable.ic_eye_off), "Hidden", Modifier.padding(start = 8.dp).size(18.dp), tint = c.outline)
+        if (i.change.isNotEmpty()) Box(
+            Modifier.padding(start = 8.dp, top = 8.dp).size(8.dp).clip(CircleShape).background(if (isSystemInDarkTheme()) ChangeDark else ChangeLight)
+                .semantics { contentDescription = "Changed in the last week" },
+        )
     }
 }
 
@@ -241,7 +315,7 @@ private fun Message(title: String, text: String, action: @Composable () -> Unit 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(close: () -> Unit) {
+private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val agenda by Core.agenda.collectAsStateWithLifecycle()
@@ -285,7 +359,7 @@ private fun SettingsScreen(close: () -> Unit) {
                 }
                 NoticeSettings(agenda)
                 Section("Other devices")
-                Text("Copy your hidden and added courses to the computer or another phone, or bring them here.", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Copy your added courses and what you have hidden or marked as important to the computer or another phone, or bring them here.", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({
                         act("Code copied. Paste it in the course settings on the other device.") {
@@ -302,6 +376,7 @@ private fun SettingsScreen(close: () -> Unit) {
                 }) { Text("Add widget") }
                 Section("Courses")
                 if (agenda?.courses.isNullOrEmpty()) Text("No courses yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (agenda?.hidden?.isNotEmpty() == true) FilledTonalButton(openHidden, Modifier.padding(bottom = 4.dp)) { Text("See everything hidden") }
             }
             items(agenda?.courses.orEmpty(), key = { it.calendar + "|" + it.title }) { c ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -311,7 +386,7 @@ private fun SettingsScreen(close: () -> Unit) {
                         Text("${c.sessions} left$origin" + if (c.hidden) " · hidden" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     c.addedId?.let { id -> TextButton({ act("Deleted ${c.title}.") { Core.remove(ctx, id) } }, enabled = !busy) { Text("Delete") } }
-                    Switch(!c.hidden, { on -> act { Core.setHidden(ctx, c, !on) } }, enabled = !busy)
+                    Switch(!c.hidden, { on -> act { Core.hideCourse(ctx, c.title, listOf(c.calendar), !on) } }, enabled = !busy)
                 }
             }
             item {
@@ -362,7 +437,7 @@ private fun CalendarRow(c: Calendar, several: Boolean, change: () -> Unit) =
         if (several) Box(Modifier.padding(end = 10.dp).width(4.dp).height(36.dp).background(calendarColour(c.colour) ?: Color.Transparent, RoundedCornerShape(2.dp)))
         Column(Modifier.weight(1f)) {
             Text(c.name)
-            val about = listOf(if (!several) "" else if (c.mine) "My classes" else "Only shown", c.host, if (c.host.isEmpty()) "" else "${c.sessions} classes ahead")
+            val about = listOf(if (!several) "" else if (c.mine) "My classes" else "Only shown", c.host, if (c.host.isEmpty()) "" else "${if (c.sessions == 1) "1 class" else "${c.sessions} classes"} ahead")
             Text(about.filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             (c.lastError?.let { "Could not update: $it" } ?: c.warning?.let { "$it." })?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
@@ -532,7 +607,7 @@ private fun CourseDialog(close: () -> Unit, add: (String, Offering) -> Unit) {
                     usable.forEach { o ->
                         Column(Modifier.fillMaxWidth().clickable { add(link.trim(), o) }.padding(vertical = 10.dp)) {
                             Text(listOf(o.code, o.name).filter { it.isNotEmpty() }.joinToString(" · "))
-                            Text("${o.university} · ${o.upcoming} classes to come", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${o.university} · ${if (o.upcoming == 1) "1 class" else "${o.upcoming} classes"} to come", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -542,7 +617,7 @@ private fun CourseDialog(close: () -> Unit, add: (String, Offering) -> Unit) {
 }
 
 /** Runs [block]; returns what went wrong, or null. */
-private suspend fun attempt(block: suspend () -> Unit): String? = try {
+internal suspend fun attempt(block: suspend () -> Unit): String? = try {
     block(); null
 } catch (e: CoreError) {
     e.message

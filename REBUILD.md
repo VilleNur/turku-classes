@@ -48,6 +48,9 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | Linked courses are checked again twice a day | Moved sessions update by themselves; the Windows version couldn't |
 | The program is in `core/`, beside the things that show its answers (since 2026-12-28) | It was in `linux/`, which looked as if the phone and the key had their own. A Windows version would use it too |
 | The phone app runs the same Rust program | No second timetable code to keep right |
+| On the phone, a tap opens the details of a class in a sheet from below (after 3.2) | The same marks and hiding as on the computer, without filling the list with buttons |
+| The phone's list with hidden classes is asked for separately (`loadWithHidden`) | The home screen widget and the reminders share the normal timetable, so a hidden class can never get into them |
+| The code for other devices carries important marks and hidden classes too, but not those of calendars that are only shown (after 3.2) | The devices can be made the same. Whose calendar is shown is each device's own matter |
 | Changes are found by comparing downloads, without the calendar's own ids | A class that disappears and one of the same course within 7 days counts as moved. Simple, and works for course pages too |
 | Settings pages: Timetable (link, time zone), Courses, Appearance, Notifications (2.2, 2026-12-27) | Each option is where its effect is. Icon and pop-up options are hidden on the desktop widget, which has neither. Same wording style as the battery widget: sentence case, British spelling, "class" not "session" |
 | An unknown time zone is reported while typing | It would otherwise replace the whole timetable with an error |
@@ -98,6 +101,7 @@ Tapping a room to see it on a map. Own events beside the classes, such as a meet
 5. Disconnect the network: the old timetable must stay, with a clear message.
 6. A made-up calendar file: refresh, move, cancel and add classes in it, refresh again and look at `todayclasses changes`. The same change in a calendar without "My classes" must stay quiet.
 7. Phone, with the test app (`android/build.sh test`): a reminder with the screen off. The widget changes when a class starts or ends, and at midnight.
+   Without a phone, the screens also run on the computer with Robolectric in a copy of `android/`: set `nativeLibraryDir` to a folder with the computer's own build of the program, named `libtodayclasses.so`. The widget's list needs an `AppWidgetHostView`, or it stays empty.
 8. Stream Deck: `cargo test` in `streamdeck/`, then `streamdeck/install.sh`. The key shows the same class as the widget. Turning and pressing the dial must be tried by hand. After changing the JSON or the file names in `core/`, check the key too.
 
 The calendar link, the courses and the key that signs the phone app are not in this repository: back them up separately. With another key, the phone app must be removed first, which deletes its settings.

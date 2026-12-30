@@ -28,7 +28,10 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextDecoration
@@ -45,6 +48,7 @@ class ClassesWidgetReceiver : GlanceAppWidgetReceiver() {
 
 /** A week or more ahead; the same amber as on the computer. */
 private val farColor = ColorProvider(day = FarLight, night = FarDark)
+private val changeColor = ColorProvider(day = ChangeLight, night = ChangeDark)
 
 class ClassesWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -104,11 +108,14 @@ class ClassesWidget : GlanceAppWidget() {
             Text(i.time, maxLines = 1, modifier = GlanceModifier.width(88.dp), style = TextStyle(color = if (on || !i.mine) text else if (far) farColor else colors.primary, fontSize = 13.sp))
             Column(GlanceModifier.defaultWeight()) {
                 Text(
-                    i.title, maxLines = 2,
-                    style = TextStyle(color = text, fontSize = 13.sp, textDecoration = if (i.cancelled) TextDecoration.LineThrough else TextDecoration.None),
+                    i.starred, maxLines = 2,
+                    style = TextStyle(color = text, fontSize = 13.sp, fontWeight = if (i.important) FontWeight.Bold else null, textDecoration = if (i.cancelled) TextDecoration.LineThrough else TextDecoration.None),
                 )
                 if (i.room.isNotEmpty())
                     Text(i.room, maxLines = 1, style = TextStyle(color = if (on || !i.mine) text else colors.onSurfaceVariant, fontSize = 12.sp))
+            }
+            if (i.change.isNotEmpty()) Box(GlanceModifier.padding(start = 6.dp, top = 5.dp)) {
+                Box(GlanceModifier.size(7.dp).cornerRadius(4.dp).background(changeColor).semantics { contentDescription = "Changed in the last week" }) {}
             }
         }
     }

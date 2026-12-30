@@ -13,7 +13,7 @@ pub const HIDDEN: &str = "hidden-classes.json";
 const ALL: [&str; 2] = [IMPORTANT, HIDDEN];
 
 /// Marks of classes that began longer ago than this are thrown away.
-const KEEP: i64 = 30 * 86400;
+pub const KEEP: i64 = 30 * 86400;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Mark {
@@ -44,6 +44,15 @@ pub fn set(p: &Paths, file: &str, title: &str, start: i64, on: bool, now: i64) -
         marks.retain(|m| m.start > now - KEEP);
         let mark = Mark { title: title.into(), start };
         if on { marks.insert(mark) } else { marks.remove(&mark) };
+    })
+}
+
+/// Takes over the marks of another device: `keep` tells whose marks here stay as they are.
+pub fn take_over(p: &Paths, file: &str, new: Marks, keep: impl Fn(&str) -> bool, now: i64) -> Result<(), String> {
+    change(p, file, |marks| {
+        marks.retain(|m| keep(&m.title));
+        marks.extend(new);
+        marks.retain(|m| m.start > now - KEEP);
     })
 }
 

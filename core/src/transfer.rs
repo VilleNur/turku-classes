@@ -1,8 +1,10 @@
-//! A code that carries hidden and added courses to another device. The calendar link is never in it.
+//! A code that carries added courses and what is hidden or marked as important to another device.
+//! The calendar link is never in it.
 
 use crate::added::{self, AddedCourse};
 use crate::calendars::{self, Calendar};
 use crate::ics::printable;
+use crate::marks::{self, Marks};
 use crate::store::{self, Config, Paths};
 use crate::studyguide;
 use serde::{Deserialize, Serialize};
@@ -19,7 +21,8 @@ const MAX_TEXT: usize = 1000;
 
 #[derive(Serialize, Deserialize)]
 struct Code {
-    /// Version of this format. Version 3.1 added `calendars` and `hidden_added`, which older ones skip.
+    /// Version of this format. Version 3.1 added `calendars` and `hidden_added`, and 3.3 the single
+    /// classes. Older versions skip what they don't know.
     todayclasses: u32,
     /// Every hidden course, for versions before 3.1.
     hidden: Titles,
@@ -29,6 +32,11 @@ struct Code {
     calendars: Option<Vec<HiddenIn>>,
     #[serde(default)]
     hidden_added: Titles,
+    /// Single classes. Missing in codes from versions before 3.3, which then change none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    important: Option<Marks>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hidden_classes: Option<Marks>,
 }
 
 /// A calendar is recognised by its name and server. Its id may differ, and its link stays secret.
@@ -39,10 +47,13 @@ struct HiddenIn {
     hidden: Titles,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Imported {
     pub added: usize,
     pub hidden: usize,
+    /// Single classes.
+    pub hidden_classes: usize,
+    pub important: usize,
     /// Calendars with hidden courses that this device doesn't have.
     pub unknown: Vec<String>,
 }
@@ -50,7 +61,11 @@ pub struct Imported {
 impl Imported {
     pub fn text(&self) -> String {
         let n = |n: usize| if n == 1 { "1 course".to_string() } else { format!("{n} courses") };
-        let mut out = format!("{} added or updated, {} hidden, as on the other device.", n(self.added), n(self.hidden));
+        let mut out = format!("{} added or updated, {} hidden", n(self.added), n(self.hidden));
+        for (n, what) in [(self.hidden_classes, "hidden"), (self.important, "marked as important")].into_iter().filter(|(n, _)| *n > 0) {
+            out += &format!(", {n} {} {what}", if n == 1 { "class" } else { "classes" });
+        }
+        out += ", as on the other device.";
         if !self.unknown.is_empty() {
             out += &format!(" Not found here: {}. To hide the same courses there, add the calendar with the same name and import the code again.", self.unknown.join(", "));
         }
@@ -64,6 +79,12 @@ fn own(cfg: &Config) -> Vec<&Calendar> {
     cfg.calendars.iter().filter(|c| c.mine).collect()
 }
 
+/// The courses in the saved timetables of these calendars.
+fn titles_in(p: &Paths, cfg: &Config, which: impl Fn(&Calendar) -> bool) -> Titles {
+    let all = cfg.calendars.iter().zip(store::load_all(p, cfg));
+    all.filter(|(c, _)| which(c)).flat_map(|(_, k)| k.occurrences).map(|o| o.title).collect()
+}
+
 pub fn export(p: &Paths, now: i64) -> Result<String, String> {
     let mut added = added::prune(p, now);
     added.iter_mut().for_each(|c| c.check_error = None);
@@ -73,7 +94,10 @@ pub fn export(p: &Paths, now: i64) -> Result<String, String> {
     let calendars: Vec<HiddenIn> = own(&cfg).into_iter().map(|c| HiddenIn { name: c.name.clone(), host: store::url_host(&c.url), hidden: of(&c.id) }).collect();
     let hidden_added = of(calendars::ADDED);
     let all = calendars.iter().flat_map(|c| &c.hidden).chain(&hidden_added).cloned().collect();
-    serde_json::to_string(&Code { todayclasses: 1, hidden: all, added, calendars: Some(calendars), hidden_added }).map_err(|e| e.to_string())
+    let mut own_titles = titles_in(p, &cfg, |c| c.mine);
+    own_titles.extend(added.iter().map(|c| c.title.clone()));
+    let [important, hidden_classes] = [marks::IMPORTANT, marks::HIDDEN].map(|f| Some(marks::load(p, f).into_iter().filter(|m| own_titles.contains(&m.title)).collect()));
+    serde_json::to_string(&Code { todayclasses: 1, hidden: all, added, calendars: Some(calendars), hidden_added, important, hidden_classes }).map_err(|e| e.to_string())
 }
 
 /// For each calendar in the code, which of `here` it is: the one with the same name and server,
@@ -122,6 +146,7 @@ pub fn import(p: &Paths, text: &str, now: i64) -> Result<Imported, String> {
     let lists = || code.calendars.iter().flatten().map(|c| &c.hidden).chain([&code.hidden, &code.hidden_added]);
     let few = lists().all(|l| l.len() <= MAX_HIDDEN && l.iter().all(|t| short(t)));
     let calendars = code.calendars.iter().flatten();
+    let few = few && [&code.important, &code.hidden_classes].into_iter().flatten().all(|l| l.len() <= MAX_HIDDEN && l.iter().all(|m| short(&m.title)));
     if code.added.len() > MAX_COURSES || !code.added.iter().all(valid) || !few || calendars.clone().count() > calendars::MAX || !calendars.clone().all(|c| short(&c.name) && short(&c.host)) {
         return Err(bad.into());
     }
@@ -134,7 +159,7 @@ pub fn import(p: &Paths, text: &str, now: i64) -> Result<Imported, String> {
         c.checked = c.checked.min(now);
     }
     let coming: Vec<AddedCourse> = code.added.into_iter().filter(|c| c.remaining(now) > 0).collect();
-    let mut done = Imported { added: coming.len(), hidden: 0, unknown: Vec::new() };
+    let mut done = Imported { added: coming.len(), ..Imported::default() };
     let cfg = Config::load(p)?;
     let here = own(&cfg);
     let mut lists: Vec<(String, Titles)> = Vec::new();
@@ -162,12 +187,28 @@ pub fn import(p: &Paths, text: &str, now: i64) -> Result<Imported, String> {
         }
     }
     done.hidden = lists.iter().flat_map(|(_, titles)| titles).collect::<BTreeSet<_>>().len();
+    // Marks have no calendar: those of the courses taken over here are replaced, and those of
+    // calendars that are only shown stay as they are, like the marks of courses only this device has.
+    let mut taken = titles_in(p, &cfg, |c| lists.iter().any(|(id, _)| *id == c.id));
+    taken.extend(coming.iter().map(|c| c.title.clone()));
+    let shown = titles_in(p, &cfg, |c| !c.mine);
+    let mut classes = Vec::new();
+    for (file, new, count) in [(marks::HIDDEN, code.hidden_classes, &mut done.hidden_classes), (marks::IMPORTANT, code.important, &mut done.important)] {
+        if let Some(new) = new {
+            let new: Marks = new.into_iter().filter(|m| m.start > now - marks::KEEP && (taken.contains(&m.title) || !shown.contains(&m.title))).collect();
+            *count = new.iter().filter(|m| m.start > now).count();
+            classes.push((file, new));
+        }
+    }
     added::modify(p, now, |list| {
         list.retain(|c| !coming.iter().any(|n| n.id == c.id));
         list.extend(coming);
         Ok(())
     })?;
     store::change_hidden(p, |hidden| hidden.extend(lists))?;
+    for (file, new) in classes {
+        marks::take_over(p, file, new, |title| !taken.contains(title), now)?;
+    }
     Ok(done)
 }
 
@@ -197,14 +238,14 @@ mod tests {
         store::save_hidden(&b, &[hide("1", "Y"), hide("2", "Z")].into()).unwrap();
         let code = export(&a, 1000).unwrap();
         assert!(!code.contains("secret") && !code.contains("Partner"));
-        assert_eq!(import(&b, &format!("  {code}\n"), 1000), Ok(Imported { added: 2, hidden: 1, unknown: vec![] }));
+        assert_eq!(import(&b, &format!("  {code}\n"), 1000), Ok(Imported { added: 2, hidden: 1, ..Imported::default() }));
         let mut ids: Vec<_> = added::load(&b).into_iter().map(|c| (c.id.clone(), c.last_end())).collect();
         ids.sort();
         assert_eq!(ids, [("p-1".to_string(), 2000), ("p-2".into(), 2000), ("p-3".into(), 2000)]);
         assert_eq!(store::load_hidden(&b), [hide("1", "X"), hide("2", "Z"), ("added".to_string(), Titles::new())].into());
         // A code from version 3.0.
         let v = serde_json::json!({"todayclasses": 1, "hidden": ["Old"], "added": []}).to_string();
-        assert_eq!(import(&b, &v, 1000), Ok(Imported { added: 0, hidden: 1, unknown: vec![] }));
+        assert_eq!(import(&b, &v, 1000), Ok(Imported { added: 0, hidden: 1, ..Imported::default() }));
         assert_eq!(store::load_hidden(&b), [hide("1", "Old"), hide("2", "Z"), hide("added", "Old")].into());
         for wrong in ["", "hello", &code[..code.len() - 5], &code.replace("pasted", "other"), &code.replace("\"todayclasses\":1", "\"todayclasses\":2")] {
             assert!(import(&b, wrong, 1000).is_err());
@@ -231,7 +272,7 @@ mod tests {
         let hidden = |p: &Paths| store::load_hidden(p).into_iter().filter(|(_, t)| !t.is_empty()).map(|(id, t)| format!("{id}:{}", t.into_iter().collect::<String>())).collect::<Vec<_>>().join(" ");
         // The same calendars in another order: "Seminar" stays visible in the others.
         let b = device("b", &[("1", "AMK 2", "t.fi", true), ("2", "UTU", "u.fi", true), ("5", "AMK", "t.fi", true)], &[("5", "Before")]);
-        assert_eq!(import(&b, &code, 1).unwrap(), Imported { added: 0, hidden: 3, unknown: vec![] });
+        assert_eq!(import(&b, &code, 1).unwrap(), Imported { added: 0, hidden: 3, ..Imported::default() });
         assert_eq!(hidden(&b), "1:Lab 2:Seminar added:Extra");
         // Renamed: the only one from its server is known, but not which of two.
         let c = device("c", &[("1", "Mine", "u.fi", true), ("2", "X", "t.fi", true), ("3", "Y", "t.fi", true), ("4", "Partner", "u.fi", false)], &[("2", "Keep"), ("4", "Theirs")]);
@@ -244,6 +285,59 @@ mod tests {
         let f = device("f", &[], &[]);
         import(&f, &one, 1).unwrap();
         assert_eq!(hidden(&f), "1:Seminar");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn marks_travel_with_their_courses() {
+        let dir = std::env::temp_dir().join(format!("todayclasses-transfer-marks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = 1_800_000_000;
+        let ics = |name: &str, titles: &[&str]| {
+            let events: String = titles.iter().map(|t| format!("BEGIN:VEVENT\r\nUID:{t}\r\nSUMMARY:{t}\r\nDTSTART:20270201T080000Z\r\nDTEND:20270201T100000Z\r\nEND:VEVENT\r\n")).collect();
+            let file = dir.join(name);
+            std::fs::write(&file, format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n{events}END:VCALENDAR\r\n")).unwrap();
+            format!("file://{}", file.display())
+        };
+        let (own, partner) = (ics("own.ics", &["Algebra", "Physics"]), ics("partner.ics", &["Dance", "Physics 2"]));
+        let device = |n: &str| {
+            let p = Paths { config: dir.join(n), data: dir.join(n), cache: dir.join(n) };
+            let mut cfg = Config::default();
+            cfg.calendars = [("1", "Own", &own, true), ("2", "Partner", &partner, false)].map(|(id, name, url, mine)| Calendar { id: id.into(), name: name.into(), colour: String::new(), mine, url: url.clone() }).into();
+            cfg.save(&p).unwrap();
+            let caches = store::refresh(&p, &cfg, chrono_tz::Europe::Helsinki, true);
+            assert!(caches.iter().all(|c| c.occurrences.len() == 2));
+            p
+        };
+        let set = |p: &Paths, file: &str, title: &str, start: i64| marks::set(p, file, title, start, true, now).unwrap();
+        let seen = |p: &Paths, file: &str| marks::load(p, file).into_iter().map(|m| format!("{}+{}", m.title, m.start - now)).collect::<Vec<_>>().join(" ");
+        let (a, b) = (device("a"), device("b"));
+        for (file, title, start) in [(marks::IMPORTANT, "Algebra", 100), (marks::IMPORTANT, "Dance", 100), (marks::HIDDEN, "Physics", 200), (marks::HIDDEN, "Dance", 200)] {
+            set(&a, file, title, now + start);
+        }
+        for (file, title) in [(marks::IMPORTANT, "Physics"), (marks::IMPORTANT, "Physics 2"), (marks::HIDDEN, "Algebra"), (marks::HIDDEN, "Only here")] {
+            set(&b, file, title, now + 300);
+        }
+        let code = export(&a, now).unwrap();
+        assert!(!code.contains("Dance") && !code.contains("own.ics"));
+        // Without the marks, as from version 3.2: none change.
+        let mut old: serde_json::Value = serde_json::from_str(&code).unwrap();
+        old.as_object_mut().unwrap().retain(|k, _| k != "important" && k != "hidden_classes");
+        import(&b, &old.to_string(), now).unwrap();
+        assert_eq!((seen(&b, marks::IMPORTANT), seen(&b, marks::HIDDEN)), ("Physics+300 Physics 2+300".into(), "Algebra+300 Only here+300".into()));
+
+        let done = import(&b, &code, now).unwrap();
+        assert_eq!((done.important, done.hidden_classes), (1, 1));
+        assert_eq!(done.text(), "0 courses added or updated, 0 courses hidden, 1 class hidden, 1 class marked as important, as on the other device.");
+        assert_eq!((seen(&b, marks::IMPORTANT), seen(&b, marks::HIDDEN)), ("Algebra+100 Physics 2+300".into(), "Only here+300 Physics+200".into()));
+        // A code can't mark what this device only shows, or bring old marks back.
+        for (title, start) in [("Dance", now + 1), ("Algebra", now - marks::KEEP)] {
+            old["important"] = serde_json::json!([{ "title": title, "start": start }]);
+            assert_eq!(import(&b, &old.to_string(), now).unwrap().important, 0);
+            assert_eq!(seen(&b, marks::IMPORTANT), "Physics 2+300");
+        }
+        old["important"] = serde_json::json!([{ "title": "x".repeat(MAX_TEXT + 1), "start": now }]);
+        assert!(import(&b, &old.to_string(), now).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -19,7 +19,16 @@ data class Item(
     val title: String, val location: String, val room: String, val description: String, val startTs: Long, val endTs: Long,
     val start: String, val end: String, val allDay: Boolean, val cancelled: Boolean, val ongoing: Boolean,
     val mine: Boolean, val calendars: List<String>, val colours: List<String>,
+    /** What changed in the last week, or empty. */
+    val change: String = "",
+    val important: Boolean = false,
+    /** Hidden classes come only from [Core.loadWithHidden]. */
+    val classHidden: Boolean = false, val courseHidden: Boolean = false,
+    val calendarIds: List<String> = emptyList(),
 ) {
+    val hidden get() = classHidden || courseHidden
+    val starred get() = (if (important) "★ " else "") + title
+    val name get() = starred + if (cancelled) "  (cancelled)" else ""
     val time get() = when { allDay -> "ALL DAY"; ongoing -> "NOW–$end"; else -> "$start–$end" }
 
     /** How much of the class is over at [now], from 0 to 1. Subtracted as whole seconds: a Float has only every 128th of today's. */
@@ -29,6 +38,17 @@ data class Item(
 /** [far]: a week or more ahead, shown in another color. */
 data class Day(val heading: String, val label: String, val far: Boolean, val items: List<Item>)
 data class Course(val title: String, val calendar: String, val calendarName: String, val hidden: Boolean, val sessions: Int, val origin: String, val addedId: String?)
+/** A hidden course or, with [course] false, a single hidden class. [start], [end] and the rest are of the next class. */
+data class HiddenEntry(
+    val title: String, val course: Boolean, val calendarIds: List<String>, val sessions: Int, val startTs: Long,
+    val date: String, val weekday: String, val start: String, val end: String, val allDay: Boolean, val room: String,
+) {
+    val text: String get() {
+        val day = "$weekday ${date.split("-").reversed().joinToString(".")}"
+        return if (course) "Whole course · " + (if (sessions == 1) "1 class left, on " else "$sessions classes left, next on ") + day
+        else listOf(day, if (allDay) "All day" else "$start–$end", room).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+}
 data class Offering(val id: String, val code: String, val name: String, val university: String, val upcoming: Int)
 /** A saved link, or the courses added by hand (id "added"). The link itself is never read back. */
 data class Calendar(
@@ -38,7 +58,7 @@ data class Calendar(
 /** [days]: every calendar's classes. [mine]: the user's own, for reminders. */
 data class Agenda(
     val days: List<Day>, val mine: List<Item>, val courses: List<Course>, val calendars: List<Calendar>, val maxCalendars: Int, val added: Calendar,
-    val lastSuccess: Long?, val lastError: String?, val warning: String?,
+    val lastSuccess: Long?, val lastError: String?, val warning: String?, val hidden: List<HiddenEntry>,
 ) {
     val hasUrl get() = calendars.isNotEmpty()
     val needsSetup get() = !hasUrl && courses.isEmpty()
@@ -89,6 +109,8 @@ object Core {
             throw CoreError("The timetable program gave no proper answer.")
         }
     }
+    /** A small change, such as a mark. The program has its own lock, so this need not wait for a download. */
+    private suspend fun quick(ctx: Context, vararg args: String) = withContext(NonCancellable) { run(ctx, *args, offline = true) {} }
     private suspend fun change(ctx: Context, vararg args: String, stdin: String = "") = run(ctx, *args, stdin = stdin) {}
 
     /** [offline] only reads the saved timetable; otherwise it is downloaded when older than 15 minutes. */
@@ -97,6 +119,8 @@ object Core {
         agenda.value = a
         return a
     }
+    /** The saved timetable with the hidden classes in its days. Only for the list in the app: the widget and the reminders never get it. */
+    suspend fun loadWithHidden(ctx: Context): Agenda = run(ctx, "agenda", "--offline", "--hidden", offline = true, read = ::agendaOf)
     private fun agendaOf(j: JSONObject): Agenda {
         val st = j.getJSONObject("status")
         return Agenda(
@@ -115,6 +139,12 @@ object Core {
             lastSuccess = if (st.isNull("last_success")) null else st.getLong("last_success"),
             lastError = st.text("last_error"),
             warning = st.text("warning"),
+            hidden = j.getJSONArray("hidden").map {
+                HiddenEntry(
+                    it.getString("title"), it.getBoolean("course"), it.getJSONArray("calendar_ids").texts(), it.getInt("sessions"), it.getLong("start_ts"),
+                    it.getString("date"), it.getString("weekday"), it.getString("start"), it.getString("end"), it.getBoolean("all_day"), it.getString("room"),
+                )
+            },
         )
     }
 
@@ -132,13 +162,18 @@ object Core {
     }
     private fun nameArgs(name: String) = if (name.isEmpty()) emptyArray() else arrayOf("--name", name)
     suspend fun removeCalendar(ctx: Context, id: String) { change(ctx, "remove-calendar", "--", id) }
-    suspend fun setHidden(ctx: Context, c: Course, hidden: Boolean) { change(ctx, if (hidden) "hide" else "show", "--calendar", c.calendar, "--", c.title) }
+    /** Hides a whole course, or shows it again, in these calendars. */
+    suspend fun hideCourse(ctx: Context, title: String, calendars: List<String>, hide: Boolean) {
+        calendars.forEach { quick(ctx, if (hide) "hide" else "show", "--calendar", it, "--", title) }
+    }
+    suspend fun hideClass(ctx: Context, title: String, start: Long, hide: Boolean) { quick(ctx, if (hide) "hide" else "show", "--at", "$start", "--", title) }
+    suspend fun setImportant(ctx: Context, i: Item, on: Boolean) { quick(ctx, if (on) "mark" else "unmark", "--at", "${i.startTs}", "--", i.title) }
     suspend fun remove(ctx: Context, id: String) { change(ctx, "remove", "--", id) }
     /** Timetable changes not shown yet, as (title, text); each is given out once. */
     suspend fun takeChanges(ctx: Context): List<Pair<String, String>> =
         run(ctx, "changes", "--take", offline = true) { j -> j.getJSONArray("notices").map { it.getString("summary") to it.getString("body") } }
 
-    /** Hidden and added courses as a code for another device; never the timetable link. */
+    /** Added courses and what is hidden or important, as a code for another device; never the timetable link. */
     suspend fun exportCode(ctx: Context): String = run(ctx, "export", offline = true) { it.getString("code") }
     suspend fun importCode(ctx: Context, code: String): String = run(ctx, "import", stdin = code) { it.getString("message") }
 
@@ -158,6 +193,7 @@ object Core {
         i.getString("title"), i.getString("location"), i.getString("room"), i.getString("description"), i.getLong("start_ts"), i.getLong("end_ts"),
         i.getString("start"), i.getString("end"), i.getBoolean("all_day"), i.getBoolean("cancelled"), i.getBoolean("ongoing"),
         i.getBoolean("mine"), i.getJSONArray("calendars").texts(), i.getJSONArray("colours").texts(),
+        i.optString("change"), i.getBoolean("important"), i.getBoolean("class_hidden"), i.getBoolean("course_hidden"), i.getJSONArray("calendar_ids").texts(),
     )
     private fun JSONObject.text(key: String): String? = if (isNull(key)) null else getString(key)
     private fun JSONArray.texts(): List<String> = (0 until length()).map { getString(it) }
