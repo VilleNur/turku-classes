@@ -4,9 +4,9 @@
 students in Turku: at the University of Turku, Turku AMK and Åbo Akademi. It works on a Linux computer and on an
 Android phone.
 
-![The timetable in light and dark, with made-up classes from three calendars](docs/widget.png)
+![The timetable as a list and as a week, with made-up classes from three calendars](docs/widget.png)
 
-*The Linux widget in light and dark, with made-up classes from three calendars.*
+*The Linux widget as a list in light colours and as a week in dark, with made-up classes from three calendars.*
 
 > **Unofficial.** This is a personal project, not made or checked by the universities, and it comes without promised
 > support. It was [made with AI](#how-this-was-made). For exams and other important times, check your school's own

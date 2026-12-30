@@ -13,7 +13,7 @@ desktop, and in the terminal. This is a rewrite of the [Windows app (v1.20)](../
 ## Install
 
 ```bash
-sudo pacman -S rust      # once; 1.89 or newer
+sudo pacman -S --needed git rust gcc   # once; Rust 1.89 or newer and a C compiler
 ./install.sh             # builds and installs for your user; no root needed
 ```
 
