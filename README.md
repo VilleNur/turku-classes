@@ -86,7 +86,7 @@ program. All settings and commands are in the [Linux guide](linux/README.md).
 
 ## Android
 
-An app that lists the coming days, and a home screen widget that shows them without opening the app. Reminders also come
+An app that shows the coming days as a list or a week, and a home screen widget that shows them without opening the app. Reminders also come
 when the phone is asleep. It doesn't need a computer.
 
 It isn't in the Play Store. [Obtainium](https://github.com/ImranR98/Obtainium), a free app that installs other

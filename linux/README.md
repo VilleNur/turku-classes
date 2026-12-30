@@ -109,7 +109,7 @@ The calendar link gives every device the same timetable, but added courses, hidd
 Settings > Courses > **Other devices** copies them as a code to paste on the other computer or phone (there:
 Settings > Other devices). Added courses are added or updated, and hidden courses, hidden classes and important marks become the same
 (for *My classes*). Courses that only the receiving device has stay. The code never contains the calendar link. Hidden classes and
-marks need a version after 3.2 on both devices; an older one skips them. In a terminal:
+marks need version 3.3 on both devices; an older one skips them. In a terminal:
 `todayclasses export | ssh other-pc todayclasses import`
 
 ### Terminal
