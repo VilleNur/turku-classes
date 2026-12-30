@@ -13,7 +13,7 @@
         "Id": "fi.todayclasses",
         "License": "MIT",
         "Name": "Turku Classes",
-        "Version": "3.3.0"
+        "Version": "3.3.1"
     },
     "X-Plasma-API-Minimum-Version": "6.0",
     "X-Plasma-NotificationArea": "true",
