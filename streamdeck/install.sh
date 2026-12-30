@@ -15,7 +15,7 @@ cargo build --release --locked || {
 }
 rm -rf "${dest:?}"
 mkdir -p "$(dirname "$dest")"
-cp -r "$id" "$dest"
+cp -R "$id" "$dest"
 install -Dm755 target/release/opendeck-nextclass "$dest/x86_64-unknown-linux-gnu/bin/opendeck-nextclass"
 echo "Installed $dest"
 
