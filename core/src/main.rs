@@ -573,7 +573,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
             let look = |colour: &str, mine: bool| format!("{}{}", if colour.is_empty() { String::new() } else { format!(", {colour}") }, if mine { "" } else { ", only shown" });
             for (c, k) in cfg.calendars.iter().zip(&calendars_json) {
                 println!("\n[{}] {}{}", c.id, c.name, look(&c.colour, c.mine));
-                println!("    {}, updated {}, {} sessions", store::url_host(&c.url), fmt(k["last_success"].as_i64()), k["sessions"]);
+                println!("    {}, updated {}, {}", store::url_host(&c.url), fmt(k["last_success"].as_i64()), changes::count(k["sessions"].as_u64().unwrap_or(0) as usize));
                 if let Some(e) = k["last_error"].as_str() {
                     println!("    Last error: {e}");
                 }
