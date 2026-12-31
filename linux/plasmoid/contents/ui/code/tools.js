@@ -90,6 +90,12 @@ function date(ts) {
     return d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear();
 }
 
+// "2027-01-31" and 1 → "2027-02-01"
+function dayAfter(iso, days) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
 // "2027-01-05" -> "5.1."
 function shortDate(iso) {
     const p = iso.split("-").map(Number);

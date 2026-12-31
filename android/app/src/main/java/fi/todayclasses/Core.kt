@@ -42,7 +42,8 @@ data class Item(
 
 /** [far]: a week or more ahead, shown in another color. */
 data class Day(val heading: String, val label: String, val far: Boolean, val items: List<Item>)
-data class Course(val title: String, val calendar: String, val calendarName: String, val hidden: Boolean, val sessions: Int, val origin: String, val addedId: String?)
+/** [checkError] tells why an added course couldn't be checked for changes. */
+data class Course(val title: String, val calendar: String, val calendarName: String, val hidden: Boolean, val sessions: Int, val origin: String, val addedId: String?, val checkError: String?)
 /** A hidden course or, with [course] false, a single hidden class. [start], [end] and the rest are of the next class. */
 data class HiddenEntry(
     val title: String, val course: Boolean, val calendarIds: List<String>, val sessions: Int, val startTs: Long,
@@ -171,7 +172,7 @@ object Core {
             },
             mine = j.getJSONArray("mine_days").map { it.getJSONArray("items").map(::named) }.flatten(),
             courses = j.getJSONArray("courses").map {
-                Course(it.getString("title"), it.getString("calendar"), it.getString("calendar_name"), it.getBoolean("hidden"), it.getInt("sessions"), it.getString("origin"), it.text("added_id"))
+                Course(it.getString("title"), it.getString("calendar"), it.getString("calendar_name"), it.getBoolean("hidden"), it.getInt("sessions"), it.getString("origin"), it.text("added_id"), it.text("check_error"))
             },
             calendars = j.getJSONArray("calendars").map {
                 Calendar(it.getString("id"), it.getString("name"), it.getString("colour"), it.getBoolean("mine"), it.getString("host"), it.getInt("sessions"), it.text("last_error"), it.text("warning"))

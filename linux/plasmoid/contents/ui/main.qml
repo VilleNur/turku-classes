@@ -2,7 +2,6 @@ import QtCore
 import QtQml
 import QtQuick
 import Qt.labs.folderlistmodel
-import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.kirigami as Kirigami
@@ -202,7 +201,7 @@ PlasmoidItem {
     }
     // The same for Plasma's bar, which has room for one short line: the time comes first, as the end is cut.
     readonly property string barTitle: {
-        if (errorText || needsSetup || !nextItem || nextItem.ongoing || ownDays[0].far)
+        if (errorText || needsSetup || !nextItem || nextItem.ongoing)
             return headline;
         const secs = nextItem.start_ts - nowTs;
         const day = dayPrefix(dayOf(nextItem));
@@ -265,6 +264,7 @@ PlasmoidItem {
         return a;
     }
 
+    // opened: the timetable was opened, and this is the 1st, 2nd… try.
     function poll(offline, opened) {
         running += 1;
         const from = weekFrom, hidden = showHidden;
@@ -290,7 +290,20 @@ PlasmoidItem {
                 }
             }
             nowTs = Date.now() / 1000;
+            if (opened && refreshError !== "" && expanded && opened < 4)
+                openedAgain.plan(opened + 1);
         });
+    }
+    // Opened before the network was there, such as right after waking.
+    Timer {
+        id: openedAgain
+        property int time: 0
+        interval: 11 * 1000   // the program tries again after 10
+        function plan(n) {
+            time = n;
+            restart();
+        }
+        onTriggered: if (root.expanded) root.poll(false, time)
     }
 
     // A change that the user makes to a class or course. done(error) gets "" when it worked.
@@ -309,15 +322,28 @@ PlasmoidItem {
 
     // A middle-click on the icon, or the button on the desktop, where there is no pop-up whose opening does it.
     function refreshNow() {
+        if (needsSetup)
+            return;
         running += 1;
+        checkRunning = true;
+        checkShown.restart();
         exec.run(["refresh", "--json"], (code, out, err) => {
             running -= 1;
+            checkRunning = false;
             const r = Tools.parse(code, out, err);
             const problem = r.error || r.data.course_error;
             if (problem)
                 refreshProblem(problem.charAt(0).toUpperCase() + problem.slice(1) + ".");
             poll(false);
         });
+    }
+
+    // The icon is dim while this is so. Often it takes only 0.2 s, too short to be seen.
+    property bool checkRunning: false
+    readonly property bool checking: checkRunning || checkShown.running
+    Timer {
+        id: checkShown
+        interval: 700
     }
 
     function switchView() {
@@ -390,7 +416,7 @@ PlasmoidItem {
     Timer {
         id: wakeDelay
         interval: 8 * 1000   // give the network a moment after resume
-        onTriggered: root.poll(false)
+        onTriggered: root.poll(false, 1)
     }
 
     onExpandedChanged: {
@@ -400,7 +426,7 @@ PlasmoidItem {
         }
         root.poll(true);   // at once what is saved
         if (root.expanded)
-            root.poll(false, true);   // then what is new
+            root.poll(false, 1);   // then what is new
     }
 
     // Whatever changes the program's files, such as another widget, the settings or a terminal,

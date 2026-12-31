@@ -35,7 +35,7 @@ link, cache and hidden-course list.
 ## Using it
 
 - **Left-click** the icon to open the timetable. Opening it also looks for changes, so there is no refresh button; the desktop widget
-  has one, as it is always open. **Middle-click** the icon to refresh without opening.
+  has one, as it is always open. **Middle-click** the icon to refresh without opening. The icon is dim for a moment.
 - **The pin** at the top keeps the pop-up open while you use other windows.
 - **List or week:** a button at the top changes between the next classes and a week. In the tray, the arrow at the top left does it, and
   from a class or the list of everything hidden it goes back. Plasma shows that arrow only when some tray icons are hidden, and otherwise
@@ -79,8 +79,8 @@ dates and day names of later days have that colour too. Set under *Appearance*:
 - **Free hours between classes:** two hours or more that are free on all the days shown are a narrow band, *12–14 · no classes*,
   so that the classes get more room. Click it to open those hours, and again to condense them. Or like other hours.
 
-The arrows on the right go to later days and back, and a button beside them goes back to the first ones: **Today**, or **Next class** when
-the week opened on later days. Days without classes tell when the next one is, with a button that goes there.
+The arrows on the right go to later days and back. From two steps ahead, a button beside them goes straight back to the first ones: **Today**, or
+**Back to 11.1.** when the week opened on later days. Days without classes tell when the next one is, with a button that goes there.
 Today's finished classes stay, but fainter, and a red line shows the time now. The days are columns, or below each other
 in a narrow widget: make it wider for columns. The tray's pop-up can be made larger by dragging its edge, but its size is shared by all tray icons.
 
@@ -165,10 +165,11 @@ to see your day whenever a terminal opens.
   days, then adds more as long as they fit completely. Later classes are found
   even after long breaks (up to 200 days ahead).
 - The popup shrinks for short lists and scrolls when taller than its limit.
-  *As high as the classes need* lets it grow up to the screen height.
+  *Fit all classes* lets it grow up to the height of the screen.
 - The calendars refresh every 15 minutes, and when you open the timetable if they are over a minute old. Courses added by link are
   checked every three hours, and on opening if the last check is over 15 minutes old. A failed refresh is retried after
-  one minute, and the timetable refreshes shortly after the laptop wakes.
+  one minute, or 10 seconds when you have just opened the timetable. A failed check of a course is retried after an hour, or when you open the
+  timetable, and the timetable refreshes shortly after the laptop wakes.
   A failed download never discards the timetable you already have. If some entries of a
   calendar can't be read, the others are updated and an orange line says that something may be missing. A calendar that
   was cut off counts as failed. One that suddenly has no classes is believed after

@@ -149,6 +149,8 @@ pub struct Course {
     pub origin: String,
     /// Set for added courses, for removing them.
     pub added_id: Option<String>,
+    /// Why the last check of an added course failed.
+    pub check_error: Option<String>,
 }
 
 fn hm(ts: i64, tz: Tz) -> String {
@@ -473,6 +475,7 @@ pub fn courses(sources: &[Source], now: DateTime<Utc>, tz: Tz) -> Vec<Course> {
                 next_ts: next,
                 origin: "subscription".into(),
                 added_id: None,
+                check_error: None,
             })
             .collect();
         out.sort_by_key(|c| c.title.to_lowercase());

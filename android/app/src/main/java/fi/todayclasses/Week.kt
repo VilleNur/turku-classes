@@ -139,14 +139,15 @@ object Week {
     }
 }
 
-/** The dates of a page, with buttons for what a swipe also does. */
+/** The dates of a page, with buttons for what a swipe also does. [later] is the first page when it isn't today's. */
 @Composable
-internal fun WeekNav(page: Int, last: Boolean, week: WeekPage?, go: (Int) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+internal fun WeekNav(page: Int, last: Boolean, week: WeekPage?, later: WeekPage?, go: (Int) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
     IconButton({ go(page - 1) }, enabled = page > 0) { Icon(painterResource(R.drawable.ic_earlier), "Earlier days") }
     IconButton({ go(page + 1) }, enabled = !last) { Icon(painterResource(R.drawable.ic_later), "Later days") }
     val dates = week?.days.orEmpty().let { d -> if (d.isEmpty()) "" else listOf(d.first().shortDate, d.last().shortDate).distinct().joinToString("–") }
-    Text(dates, Modifier.padding(horizontal = 8.dp), color = if (page > 0) dayColor(true) else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-    if (page > 0) TextButton({ go(0) }) { Text("Today") }
+    Text(dates, Modifier.padding(horizontal = 8.dp), color = if ((week?.from ?: 0) > 0) dayColor(true) else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+    // One page back is what the arrow does.
+    if (page > 1) TextButton({ go(0) }) { Text(later?.days?.firstOrNull()?.let { "Back to ${it.shortDate}" } ?: "Today") }
 }
 
 /** Some days as columns with hours, or below each other when there is no room for columns. */

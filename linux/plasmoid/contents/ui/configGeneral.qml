@@ -15,7 +15,6 @@ KCM.SimpleKCM {
     property var status: null
     property var courses: []
     property var hiddenClasses: []   // single ones
-    property var checkErrors: ({})   // added course id: why its last study guide check failed
     property string errorText: ""
     property bool loading: true
     property int running: 0
@@ -37,11 +36,6 @@ KCM.SimpleKCM {
             loading = false;
             const r = Tools.parse(code, out, err);
             errorText = r.error || "";
-            const failed = {};
-            for (const a of (r.data && r.data.added) || [])
-                if (a.check_error)
-                    failed[a.id] = a.check_error;
-            checkErrors = failed;
             courses = r.data ? r.data.courses : [];
             hiddenClasses = ((r.data && r.data.hidden) || []).filter(h => !h.course);
         });
@@ -187,10 +181,7 @@ KCM.SimpleKCM {
                 QQC2.Label {
                     Layout.fillWidth: true
                     visible: text !== ""
-                    text: {
-                        const e = page.checkErrors[entry.modelData.added_id || ""];
-                        return e ? i18n("Could not check for changes: %1", e) : "";
-                    }
+                    text: entry.modelData.check_error ? i18n("Could not check for changes: %1", entry.modelData.check_error) : ""
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.neutralTextColor

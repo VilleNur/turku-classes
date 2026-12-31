@@ -70,7 +70,7 @@ Options:
   --hidden              With agenda --json: the hidden classes too, marked as hidden
   --tz <ZONE>           Time zone such as Europe/Helsinki (default: settings, then system)
   --offline             Use the saved timetable; do not download
-  --opened              Download unless the saved timetable is about a minute old
+  --opened              Download unless the saved timetable is less than a minute old
   --notify <MINUTES>    With agenda: send a desktop notification this long before each class
   --notify-changes      With agenda: send a desktop notification when the timetable changed
   --at <SECONDS>        With hide, show, mark and unmark: the start of the class (start_ts in the JSON)
@@ -524,6 +524,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
     for c in course_list.iter_mut().filter(|c| c.calendar == calendars::ADDED) {
         if let Some(a) = added_list.iter().find(|a| a.title == c.title) {
             c.added_id = Some(a.id.clone());
+            c.check_error = a.check_error.clone();
             c.origin = a.source.clone();
         }
     }
@@ -892,14 +893,9 @@ fn refresh_added(o: &Opts, p: &Paths, cfg: &Config) -> Result<(), String> {
 
 /// Re-reads linked courses from the study guide, at most as often as `why` allows.
 fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz, why: Why) {
-    let every = |c: &added::AddedCourse| match why {
-        Why::ByHand => added::BY_HAND,
-        Why::Opened if c.check_error.is_none() => added::OPENED,
-        _ => added::LINK_RECHECK,
-    };
     let due: Vec<added::AddedCourse> = added::load(p)
         .into_iter()
-        .filter(|c| c.source == "link" && c.link.is_some() && now - c.checked >= every(c))
+        .filter(|c| c.is_due(now, why))
         .collect();
     if due.is_empty() {
         return;
@@ -935,11 +931,7 @@ fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz, why: Why)
                     changed.extend(news.into_iter().map(|x| changes::Change { calendar: calendars::ADDED.into(), ..x }));
                 }
                 Ok(_) => c.check_error = Some("the study guide lists no classes now; keeping the saved ones".into()),
-                Err(e) => {
-                    // Network trouble: try again in an hour rather than three.
-                    c.checked = now - added::LINK_RECHECK + 3600;
-                    c.check_error = Some(e);
-                }
+                Err(e) => c.check_error = Some(e),
             }
         }
         Ok(())

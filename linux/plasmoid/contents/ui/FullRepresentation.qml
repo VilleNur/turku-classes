@@ -37,8 +37,10 @@ ColumnLayout {
     readonly property bool ready: !root.errorText && !root.needsSetup && root.agenda !== null
     readonly property bool showWeek: timetable && root.weekView
     readonly property bool showList: timetable && !root.weekView && root.shownDays.length > 0
-    readonly property real bodyHeight: ready && root.weekView ? weekView.wantedHeight
+    readonly property real timetableHeight: ready && root.weekView ? weekView.wantedHeight
         : ready && root.shownDays.length > 0 ? agendaColumn.implicitHeight : Kirigami.Units.gridUnit * 9
+    // A page in place of the timetable can make the pop-up higher, but not lower: it would jump away from the mouse.
+    readonly property real bodyHeight: Math.max(timetableHeight, details.visible ? details.wantedHeight : hiddenList.visible ? hiddenList.wantedHeight : 0)
 
     function closePage() {
         openItem = null;
@@ -108,6 +110,8 @@ ColumnLayout {
             }
         }
         function onRefreshProblem(text) { full.say(text, null); }
+        // The eye shows them in the timetable, so not behind the list of them.
+        function onShowHiddenChanged() { full.hiddenOpen = false; }
         function onWeekViewChanged() {
             full.openItem = null;
             full.hiddenOpen = false;
@@ -293,6 +297,7 @@ ColumnLayout {
         }
 
         ClassDetails {
+            id: details
             anchors.fill: parent
             visible: full.ready && full.openItem !== null
             item: full.openItem
@@ -304,6 +309,7 @@ ColumnLayout {
         }
 
         HiddenList {
+            id: hiddenList
             anchors.fill: parent
             visible: full.ready && full.hiddenOpen
             entries: root.agenda ? root.agenda.hidden || [] : []

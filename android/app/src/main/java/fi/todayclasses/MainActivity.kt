@@ -181,9 +181,10 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     var pages by rememberSaveable { mutableIntStateOf(1) }
     /** How many days from today the first classes are, when the first page has none; otherwise 0. Null until it is known. */
     var start by rememberSaveable { mutableStateOf<Int?>(null) }
-    // Opens on the first classes, unless that is turned off. Another start, such as on the next day, begins again from there.
+    // Opens on the first classes, unless that is turned off. Then the empty page of today before them, page 0, isn't in the pager:
+    // there is nothing to see. Another start, such as on the next day, begins again from there.
     val first = if ((start ?: 0) > 0 && remember { Week.next(ctx) }) 1 else 0
-    val pager = key(start) { rememberPagerState(first) { maxOf(pages, first + 1) } }
+    val pager = key(start) { rememberPagerState { maxOf(pages - first, 1) } }
     val go: (Int) -> Unit = { scope.launch { pager.animateScrollToPage(it) } }
     var version by remember { mutableIntStateOf(0) }
 
@@ -200,7 +201,8 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
             error = attempt { load(offline = false, opened = true) }
             while (true) {
                 delay(30_000)
-                error = attempt { load(offline = false) }
+                // Sooner again after a failure, such as an app that was opened before the network was there.
+                error = attempt { load(offline = false, opened = Core.agenda.value?.lastError != null) }
             }
         }
     }
@@ -239,7 +241,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
             if (w.from != start) { weeks.clear(); pages = 1; start = w.from }
         } }
     }
-    val nav = @Composable { WeekNav(pager.currentPage, pager.currentPage >= pager.pageCount - 1, weeks[pager.currentPage], go) }
+    val nav = @Composable { WeekNav(pager.currentPage, pager.currentPage >= pager.pageCount - 1, weeks[pager.currentPage + first], if (first > 0) weeks[first] else null, go) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -293,14 +295,15 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
                 a.needsSetup -> Message("Add your timetable", "Paste your calendar link in the settings, or add single courses there.") {
                     Button(openSettings) { Text("Open settings") }
                 }
-                weekOn -> start?.let { from -> HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                weekOn -> start?.let { from -> HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { place ->
+                    val page = place + first
                     LaunchedEffect(page, version, from) {
                         attempt { Core.loadWeek(ctx, Week.from(page, from, weekDays), weekDays, showHidden).let { w ->
                             weeks[page] = w
                             pages = if (w.later == null) page + 1 else maxOf(pages, Week.page(w.later.daysAway, from, weekDays) + 1)
                         } }
                     }
-                    weeks[page]?.let { w -> WeekDays(w, weekend, condense, { open = Reminders.key(it) }) { days -> go(Week.page(days, from, weekDays)) } }
+                    weeks[page]?.let { w -> WeekDays(w, weekend, condense, { open = Reminders.key(it) }) { days -> go(Week.page(days, from, weekDays) - first) } }
                 } }
                 a.days.isEmpty() -> Message("No upcoming classes", "Enjoy the free time.")
                 else -> LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp)) {
@@ -406,6 +409,7 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
                 Text(c.title, color = if (c.hidden) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
                 val origin = when (c.origin) { "pasted" -> " · pasted"; "link" -> " · from a course link"; else -> if (agenda!!.calendars.size > 1) " · ${c.calendarName}" else "" }
                 Text("${if (c.sessions == 1) "1 class" else "${c.sessions} classes"} to come$origin" + if (c.hidden) " · hidden" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                c.checkError?.let { Text("Could not check for changes: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
             c.addedId?.let { id -> TextButton({ act("Removed ${c.title}.") { Core.remove(ctx, id) } }, enabled = !busy) { Text("Remove") } }
             Switch(!c.hidden, { on -> act { Core.hideCourse(ctx, c.title, listOf(c.calendar), !on) } }, enabled = !busy)

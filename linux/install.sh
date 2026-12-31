@@ -28,7 +28,7 @@ widget="${XDG_DATA_HOME:-$HOME/.local/share}/plasma/plasmoids/fi.todayclasses"
 if [[ -f "$widget/metadata.json" ]]; then
     # Not with kpackagetool6 -u: Plasma then takes the widget out of the system tray, with its settings.
     old=$(mktemp -d "${widget%/*}/.todayclasses-XXXXXX")
-    cp -r plasmoid "$old/new"
+    cp -R plasmoid "$old/new"
     mv "$widget" "$old/old"
     mv "$old/new" "$widget"
     rm -rf "${old:?}"

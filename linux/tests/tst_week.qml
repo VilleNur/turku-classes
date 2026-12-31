@@ -12,6 +12,11 @@ TestCase {
         return { weekend: weekend, items: items };
     }
 
+    function test_dayAfter() {
+        compare(Tools.dayAfter("2026-12-31", 11), "2027-01-11");
+        compare(Tools.dayAfter("2027-03-27", 2), "2027-03-29");   // over the change to summer time
+        compare(Tools.dayAfter("2027-01-31", 0), "2027-01-31");
+    }
     function test_hiddenWhen() {
         const h = { weekday: "Friday", date: "2027-01-15", start: "10:15", end: "12:00", all_day: false, room: "R1" };
         compare(Tools.hiddenWhen(h, "All day"), "Friday 15.1.2027 · 10:15–12:00 · R1");

@@ -28,7 +28,10 @@ MouseArea {
         anchors.fill: parent
         source: Plasmoid.icon
         active: compact.containsMouse
-        opacity: root.errorText || root.needsSetup ? 0.6 : 1
+        opacity: root.checking ? 0.35 : root.errorText || root.needsSetup ? 0.6 : 1
+        Behavior on opacity {
+            NumberAnimation { duration: Kirigami.Units.shortDuration }
+        }
     }
 
     // Countdown to the next class, or NOW during one.

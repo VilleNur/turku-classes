@@ -3,18 +3,20 @@
 //! after its final session; linked courses re-check the study guide every three hours.
 
 use crate::ics::{self, Occurrence, Span};
-use crate::store::{self, Paths};
+use crate::store::{self, Paths, Why};
 use chrono::{NaiveDate, NaiveTime};
 use chrono_tz::Tz;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
-pub const LINK_RECHECK: i64 = 3 * 3600;
-/// Sooner when the timetable is opened, unless the last check failed.
-pub const OPENED: i64 = 15 * 60;
-/// By hand it can be sooner, but pressing Refresh many times in a row doesn't load the study guide each time.
-pub const BY_HAND: i64 = 60;
+const LINK_RECHECK: i64 = 3 * 3600;
+/// After a check that failed.
+const LINK_RETRY: i64 = 3600;
+/// Sooner when the timetable is opened.
+const LINK_OPENED: i64 = 15 * 60;
+/// By hand, or opened after a check that failed. Not each time, to go easy on the study guide.
+const LINK_SOONEST: i64 = 60;
 const MAX_LINES: usize = 1000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -57,6 +59,17 @@ pub fn plausible(start: i64, end: i64) -> bool {
 impl AddedCourse {
     pub fn remaining(&self, now: i64) -> usize {
         self.sessions.iter().filter(|s| s.end > now).count()
+    }
+    /// Whether a linked course should be checked against the study guide.
+    pub fn is_due(&self, now: i64, why: Why) -> bool {
+        let every = match (why, self.check_error.is_some()) {
+            (Why::ByHand, _) | (Why::Opened, true) => LINK_SOONEST,
+            (Why::Opened, false) => LINK_OPENED,
+            (Why::Time, true) => LINK_RETRY,
+            (Why::Time, false) => LINK_RECHECK,
+        };
+        // Later than now: the clock was wrong then.
+        self.source == "link" && self.link.is_some() && (now - self.checked >= every || self.checked > now)
     }
     pub fn last_end(&self) -> i64 {
         self.sessions.iter().map(|s| s.end).max().unwrap_or(0)
@@ -183,6 +196,23 @@ pub fn parse_pasted(text: &str, tz: Tz) -> Result<Vec<Session>, String> {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn when_a_linked_course_is_checked() {
+        let at = 1_000_000;
+        let mut c = AddedCourse {
+            id: "l-1".into(), title: "Course".into(), source: "link".into(), link: Some("https://example.org".into()), realisation_id: None, offering: String::new(),
+            university: String::new(), sessions: vec![], added: at, checked: at, check_error: None,
+        };
+        // The first second when it is due: by itself, opened, by hand.
+        let first = |c: &AddedCourse| [Why::Time, Why::Opened, Why::ByHand].map(|why| (0..20_000).find(|s| c.is_due(at + s, why)).unwrap());
+        assert_eq!(first(&c), [3 * 3600, 900, 60]);
+        c.check_error = Some("no internet connection".into());
+        assert_eq!(first(&c), [3600, 60, 60]);
+        assert!(c.is_due(at - 1, Why::Time)); // the clock was ahead
+        c.source = "pasted".into();
+        assert!(!c.is_due(at + 1_000_000, Why::ByHand));
+    }
 
     #[test]
     fn pasted_lines() {

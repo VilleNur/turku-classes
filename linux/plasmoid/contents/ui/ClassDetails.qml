@@ -30,6 +30,9 @@ ColumnLayout {
         return list.filter(f => f[1] !== "");
     }
 
+    // How high it would like to be, for the pop-up.
+    readonly property real wantedHeight: (back.visible ? back.implicitHeight + spacing : 0) + content.implicitHeight + spacing + buttons.implicitHeight
+
     spacing: Kirigami.Units.smallSpacing
     Keys.onEscapePressed: closed()
     onVisibleChanged: if (visible) (back.visible ? back : details).forceActiveFocus()
@@ -51,6 +54,7 @@ ColumnLayout {
         QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
 
         ColumnLayout {
+            id: content
             width: scroll.availableWidth
             spacing: Kirigami.Units.largeSpacing
 
@@ -89,6 +93,7 @@ ColumnLayout {
 
     // Below each other when there is no room side by side.
     Flow {
+        id: buttons
         Layout.fillWidth: true
         spacing: Kirigami.Units.smallSpacing
         PlasmaComponents3.Button {

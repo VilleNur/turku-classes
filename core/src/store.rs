@@ -27,6 +27,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const REFRESH_EVERY: i64 = 15 * 60;
 pub const RETRY_AFTER: i64 = 60;
+/// The same when the timetable is opened: after waking, the network takes some seconds.
+const RETRY_OPENED: i64 = 10;
 /// When the timetable is opened, it is downloaded if it is older than this.
 pub const REFRESH_OPENED: i64 = 60;
 
@@ -523,7 +525,7 @@ pub fn is_due(cache: &Cache, now: i64, why: Why) -> bool {
     };
     match (failed_last, st.last_attempt, st.last_success) {
         // A server that answers without classes isn't asked more often than usual.
-        (true, Some(a), _) => now - a >= if st.empty_since.is_some() { REFRESH_EVERY } else { RETRY_AFTER },
+        (true, Some(a), _) => now - a >= if st.empty_since.is_some() { REFRESH_EVERY } else if why == Why::Opened { RETRY_OPENED } else { RETRY_AFTER } || a > now,
         (false, _, Some(s)) => now - s >= every || s > now,
         _ => true,
     }
@@ -586,7 +588,7 @@ fn update(cache: &mut Cache, url: &str, tz: Tz, force: bool, hidden: &BTreeSet<S
     changed
 }
 
-/// Downloads the calendars that are due (or all, with `force`). One that fails
+/// Downloads the calendars that are due (all of them, by hand). One that fails
 /// doesn't hold up the others. Returns them in the order of the settings.
 pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, why: Why) -> Vec<Cache> {
     let now = Utc::now().timestamp();
@@ -734,6 +736,10 @@ mod tests {
         assert_eq!(get(&good, false), (2, false));
         assert_eq!(get(&good[..good.len() - 60], false), (2, true)); // cut off
         assert_eq!(get(&good[..good.len() - 60], true), (2, true));
+        let st = load_all(&p, &cfg).remove(0);
+        let a = st.status.last_attempt.unwrap();
+        assert_eq!([Why::Time, Why::Opened].map(|why| (0..100).find(|s| is_due(&st, a + s, why))), [Some(60), Some(10)]);
+        assert!(is_due(&st, a - 5, Why::Time)); // the clock was ahead
         assert_eq!(get(empty, false), (2, true));
         let st = load_all(&p, &cfg).remove(0);
         let a = st.status.last_attempt.unwrap();

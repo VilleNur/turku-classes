@@ -24,6 +24,8 @@ ColumnLayout {
     property bool freeOpen: false
     // These days are later than today, and there are no classes before them.
     readonly property var first: Tools.firstClasses(schedule)
+    // Where the arrow back goes. The days before the first classes are known to be empty.
+    readonly property int earlier: Math.max(root.weekStart, first ? 0 : root.weekOffset - root.cfg.weekDays)
     readonly property bool hasAllDay: days.some(d => d.items.some(i => i.all_day))
 
     readonly property real lineSize: Kirigami.Units.smallSpacing + 1   // a weekend day without classes
@@ -77,9 +79,10 @@ ColumnLayout {
             elide: Text.ElideRight
         }
         PlasmaComponents3.ToolButton {
-            visible: root.weekOffset > root.weekStart
+            // One step back is what the arrow does.
+            visible: week.earlier > root.weekStart
             icon.name: "go-jump-today"
-            text: root.weekStart > 0 ? i18n("Next class") : i18n("Today")
+            text: root.weekStart > 0 && week.schedule ? i18n("Back to %1", Tools.shortDate(Tools.dayAfter(week.schedule.today, root.weekStart))) : i18n("Today")
             onClicked: root.showWeekStart()
         }
         // On the right: Plasma's own arrow is above the left side. Last, so that they stay in place.
@@ -88,8 +91,7 @@ ColumnLayout {
             display: QQC2.AbstractButton.IconOnly
             text: i18n("Earlier days")
             enabled: root.weekOffset > root.weekStart
-            // The days between are known to be empty.
-            onClicked: root.showWeek(week.first ? 0 : root.weekOffset - root.cfg.weekDays)
+            onClicked: root.showWeek(week.earlier)
             PlasmaComponents3.ToolTip.text: text
             PlasmaComponents3.ToolTip.visible: hovered
             PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
