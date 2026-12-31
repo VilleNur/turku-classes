@@ -23,6 +23,7 @@ KCM.SimpleKCM {
     property alias cfg_daySpacing: daySpacingSlider.value
     property alias cfg_popupHeight: heightSlider.value
     property alias cfg_fitAll: fitAllCheck.checked
+    property alias cfg_showCodes: codesCheck.checked
     property alias cfg_showRooms: roomsCheck.checked
     property alias cfg_roomOwnLine: ownLineCheck.checked
     property alias cfg_showBadge: badgeCheck.checked
@@ -138,6 +139,16 @@ KCM.SimpleKCM {
                 : i18n("Automatic shows two days, and more if they fit.")
         }
 
+        QQC2.CheckBox {
+            id: codesCheck
+            Kirigami.FormData.label: i18n("Course codes:")
+            text: i18n("Show them after the names, such as MATH1234-3001")
+        }
+        Hint {
+            text: page.weekView
+                ? i18n("In the title and the hover text. The boxes of the week are too small for them. The details of a class always have the code.")
+                : i18n("Without them, the details of a class still have the code. Two courses that would look the same keep theirs.")
+        }
         QQC2.CheckBox {
             id: roomsCheck
             Kirigami.FormData.label: i18n("Rooms:")

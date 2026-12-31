@@ -60,13 +60,15 @@ link, cache and hidden-course list.
   room. Hidden courses stay quiet. `todayclasses changes` lists the last week. Both are set under *Notifications*, in each widget's own settings.
 - **Classes in progress** get a highlight and a progress bar. Cancelled
   classes are struck through. 
+- **Course codes** are left out, unless two courses would then look the same. The details of a class have them, and *Appearance* can show
+  them in the list, the title and the hover text too.
 - **Rooms** are shown in short: *Edu2* for *Edu2, Luentosali Edu2*, and *EDU_K1022 +1* for two rooms.
 - **Courses** (in Settings > Timetable): untick a course to hide it from the agenda, tooltip and reminders. Only in that calendar: the
   same course in a partner's calendar stays. A hidden course is forgotten when it has had no classes to come for 7 days.
 
 ### The week
 
-Course names are without their codes here, unless two courses would look the same. The week begins from today and moves on every day, so it always shows what is ahead. When these days have no classes, it opens
+The week begins from today and moves on every day, so it always shows what is ahead. When these days have no classes, it opens
 on the next days that have, and a coloured band says how far they are: *Next class in 11 days · No classes before Monday 11.1.* The
 dates and day names of later days have that colour too. Set under *Appearance*:
 

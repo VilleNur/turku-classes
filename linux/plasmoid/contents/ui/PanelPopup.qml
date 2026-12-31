@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.plasma.extras as PlasmaExtras
@@ -20,6 +21,36 @@ PlasmaExtras.Representation {
     function fit() { wantedHeight = fittingHeight; }
     onFittingHeightChanged: Qt.callLater(fit)
     Component.onCompleted: fit()
+
+    // What changed while it was closed is laid out only when it opens. Plasma then gives the window
+    // new limits, but in the middle of opening the window keeps its old size.
+    Timer {
+        id: settle
+        property int tries: 0
+        interval: 50
+        onTriggered: {
+            const w = popup.Window.window;
+            if (!w || !root.expanded || (w.width === w.maximumWidth && w.height === w.maximumHeight))
+                return;
+            if (w.minimumWidth === w.maximumWidth && w.minimumHeight === w.maximumHeight) {
+                w.width = w.maximumWidth;
+                w.height = w.maximumHeight;
+            }
+            tries += 1;
+            if (tries < 10)
+                restart();
+        }
+    }
+    function check() {
+        settle.tries = 0;
+        settle.restart();
+    }
+    onWantedHeightChanged: check()
+    onWantedWidthChanged: check()
+    Connections {
+        target: root
+        function onExpandedChanged() { popup.check(); }
+    }
 
     component BarButton: PlasmaComponents3.ToolButton {
         display: QQC2.AbstractButton.IconOnly

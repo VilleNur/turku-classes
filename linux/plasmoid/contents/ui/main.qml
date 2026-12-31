@@ -152,6 +152,11 @@ PlasmoidItem {
         return null;
     }
 
+    // The course's name as the list, the title and the hover text show it. Everything else, such as hiding, needs the title.
+    function nameOf(item) {
+        return !cfg.showCodes && agenda && agenda.names && agenda.names[item.title] || item.title;
+    }
+
     // "" today, "Friday " this week, "Friday 15.1. " from a week ahead.
     function dayPrefix(day) {
         if (!day || day.label === "Today")
@@ -187,13 +192,13 @@ PlasmoidItem {
         if (!nextItem)
             return !agenda ? i18n("Turku Classes") : allDays.length > 0 ? i18n("None of these classes are yours") : i18n("No upcoming classes");
         if (nextItem.ongoing)
-            return i18n("Now: %1", Tools.plain(nextItem.title));
+            return i18n("Now: %1", Tools.plain(nameOf(nextItem)));
         const secs = nextItem.start_ts - nowTs;
         if (secs < 12 * 3600 && dayPrefix(dayOf(nextItem)) === "")
-            return i18n("%1 %2", Tools.plain(nextItem.title), Tools.relative(secs));
+            return i18n("%1 %2", Tools.plain(nameOf(nextItem)), Tools.relative(secs));
         if (ownDays[0].far)
             return i18n("Next class %1", dayPrefix(dayOf(nextItem)).trim());
-        return i18n("Next: %1", Tools.plain(nextItem.title));
+        return i18n("Next: %1", Tools.plain(nameOf(nextItem)));
     }
     // The same for Plasma's bar, which has room for one short line: the time comes first, as the end is cut.
     readonly property string barTitle: {
@@ -203,7 +208,7 @@ PlasmoidItem {
         const day = dayPrefix(dayOf(nextItem));
         const when = nextItem.all_day ? day.trim()
             : secs < 12 * 3600 && day === "" ? Tools.relative(secs).replace(/^in /, "") : day + nextItem.start;
-        return when ? i18n("%1 · %2", when, nextItem.title) : headline;
+        return when ? i18n("%1 · %2", when, nameOf(nextItem)) : headline;
     }
     // Plasma shows no box at all when both texts are empty.
     toolTipMainText: !cfg.showTooltip ? "" : !nextItem && allDays.length > 0 ? i18n("No upcoming classes of your own") : headline
@@ -229,12 +234,12 @@ PlasmoidItem {
         text = Tools.styled(text);
         const day = dayOf(nextItem);
         if (day && day.far && !nextItem.ongoing) {
-            const title = ownDays[0].far ? Tools.styled(nextItem.title) + "<br>" : "";
+            const title = ownDays[0].far ? Tools.styled(nameOf(nextItem)) + "<br>" : "";
             text = title + "<font color=\"" + farColor + "\">" + text + " · " + i18n("in %1 days", day.daysAway) + "</font>";
         }
         if (upcoming.length > 1) {
             const n = upcoming[1];
-            text += "<br>" + Tools.styled(i18n("Then: %1, %2", n.title, dayPrefix(dayOf(n)).replace("Tomorrow", "tomorrow") + n.start));
+            text += "<br>" + Tools.styled(i18n("Then: %1, %2", nameOf(n), dayPrefix(dayOf(n)).replace("Tomorrow", "tomorrow") + n.start));
         }
         if (failed)
             text += "<br><font color=\"" + Kirigami.Theme.neutralTextColor + "\">" + failed + "</font>";

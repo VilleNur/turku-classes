@@ -211,6 +211,16 @@ fn item_of(source: &Source, o: &Occurrence, now_ts: i64, tz: Tz) -> Item {
     }
 }
 
+fn short_names(sources: &[Source]) -> HashMap<&str, String> {
+    let titles: BTreeSet<&str> = sources.iter().flat_map(|s| &s.occurrences).map(|o| o.title.as_str()).collect();
+    names::short(&titles)
+}
+
+/// The titles that are shorter without their course codes, and what they become. The same as in the week view.
+pub fn names(sources: &[Source]) -> BTreeMap<&str, String> {
+    short_names(sources).into_iter().filter(|(title, name)| title != name).collect()
+}
+
 /// All-day ones first, then by time, the user's own before others'.
 fn sort(items: &mut [Item]) {
     items.sort_by(|a, b| (!a.all_day, a.start_ts, !a.mine, &a.title).cmp(&(!b.all_day, b.start_ts, !b.mine, &b.title)));
@@ -337,8 +347,7 @@ pub fn build_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz,
             Ordering::Greater => 1440,
         }
     };
-    let titles: BTreeSet<&str> = sources.iter().flat_map(|s| &s.occurrences).map(|o| o.title.as_str()).collect();
-    let short = names::short(&titles);
+    let short = short_names(sources);
     let days = by_day.into_iter().map(|(date, mut items)| {
         sort(&mut items);
         ScheduleDay {

@@ -153,7 +153,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.onDesktop
                 // In the week, the band already says how far the next class is.
-                text: root.weekView && root.nextItem && root.ownDays[0].far ? i18n("Next: %1", root.nextItem.title) : root.headline
+                text: root.weekView && root.nextItem && root.ownDays[0].far ? i18n("Next: %1", root.nameOf(root.nextItem)) : root.headline
                 textFormat: Text.PlainText
                 font.bold: true
                 font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom * 1.1
@@ -334,11 +334,10 @@ ColumnLayout {
 
                         Layout.fillWidth: true
                         Layout.topMargin: index > 0 ? Math.round((root.cfg.daySpacing + root.cfg.classSpacing) * full.zoom) : 0
-                        spacing: Math.round(root.cfg.classSpacing * full.zoom)
+                        spacing: 0
 
                         PlasmaComponents3.Label {
                             Layout.fillWidth: true
-                            Layout.bottomMargin: Kirigami.Units.smallSpacing / 2
                             text: dayBlock.modelData.heading
                             font.bold: true
                             font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom * 1.05
@@ -350,6 +349,9 @@ ColumnLayout {
                             model: dayBlock.modelData.items
                             delegate: ClassRow {
                                 required property var modelData
+                                required property int index
+                                // Only between classes: the heading belongs close to its first one.
+                                Layout.topMargin: index > 0 ? Math.round(root.cfg.classSpacing * full.zoom) : 0
                                 item: modelData
                                 far: dayBlock.modelData.far
                                 onOpened: full.open(item, dayBlock.modelData)

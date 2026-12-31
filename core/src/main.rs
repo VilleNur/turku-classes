@@ -546,6 +546,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
                 "days": days,
                 "hidden": hidden_json,
                 "mine_days": mine_days,
+                "names": agenda::names(&sources),
                 "next": agenda::next_item(&mine_days),
                 "has_courses": !added_list.is_empty(),
                 "courses": course_list,

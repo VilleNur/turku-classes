@@ -94,7 +94,7 @@ Item {
 
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
-                text: (row.item.important ? "★ " : "") + row.item.title
+                text: (row.item.important ? "★ " : "") + root.nameOf(row.item)
                     + (row.item.cancelled ? "  " + i18n("(cancelled)") : "")
                     + (root.cfg.showRooms && !root.cfg.roomOwnLine && row.item.room ? "  ·  " + row.item.room : "")
                 textFormat: Text.PlainText
