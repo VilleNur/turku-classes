@@ -40,6 +40,14 @@ ColumnLayout {
     readonly property real bodyHeight: ready && root.weekView ? weekView.wantedHeight
         : ready && root.shownDays.length > 0 ? agendaColumn.implicitHeight : Kirigami.Units.gridUnit * 9
 
+    function closePage() {
+        openItem = null;
+        hiddenOpen = false;
+    }
+    function toggleHiddenList() {
+        openItem = null;
+        hiddenOpen = !hiddenOpen;
+    }
     function open(item, day) {
         openDay = day;
         openItem = item;
@@ -116,7 +124,7 @@ ColumnLayout {
     // The popup shrinks for short lists and scrolls when taller than the limit.
     Layout.preferredHeight: root.onDesktop
         ? Kirigami.Units.gridUnit * 22
-        : Math.min(maxPopupHeight, header.implicitHeight + spacing + bodyHeight + Kirigami.Units.smallSpacing)
+        : Math.min(maxPopupHeight, (header.visible ? header.implicitHeight + spacing : 0) + bodyHeight + Kirigami.Units.smallSpacing)
     Layout.maximumHeight: root.onDesktop ? Number.POSITIVE_INFINITY : maxPopupHeight
 
     TextMetrics {
@@ -132,6 +140,8 @@ ColumnLayout {
 
     RowLayout {
         id: header
+        // In the tray, Plasma's bar has the title and the buttons, and only a problem is told here.
+        visible: !root.inTray || root.refreshError !== "" || root.warning !== ""
         Layout.fillWidth: true
         spacing: Kirigami.Units.smallSpacing
 
@@ -141,6 +151,7 @@ ColumnLayout {
 
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
+                visible: !root.inTray
                 // In the week, the band already says how far the next class is.
                 text: root.weekView && root.nextItem && root.ownDays[0].far ? i18n("Next: %1", root.nextItem.title) : root.headline
                 textFormat: Text.PlainText
@@ -175,7 +186,7 @@ ColumnLayout {
         // Only there when something is hidden.
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
-            visible: full.ready && (root.hasHidden || root.showHidden)
+            visible: !root.inTray && full.ready && (root.hasHidden || root.showHidden)
             icon.name: root.showHidden ? "view-visible-symbolic" : "view-hidden-symbolic"
             checkable: true
             checked: root.showHidden
@@ -190,7 +201,7 @@ ColumnLayout {
         }
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
-            visible: full.ready && root.hasHidden
+            visible: !root.inTray && full.ready && root.hasHidden
             icon.name: "view-list-details-symbolic"
             checkable: true
             checked: full.hiddenOpen
@@ -206,9 +217,9 @@ ColumnLayout {
         }
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
-            visible: full.ready
+            visible: !root.inTray && full.ready
             icon.name: root.weekView ? "view-calendar-list" : "view-calendar-week"
-            onClicked: Plasmoid.configuration.view = root.weekView ? "list" : "week"
+            onClicked: root.switchView()
             display: QQC2.AbstractButton.IconOnly
             text: root.weekView ? i18n("Show the list") : i18n("Show the week")
             PlasmaComponents3.ToolTip.text: text
@@ -217,6 +228,7 @@ ColumnLayout {
         }
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
+            visible: !root.inTray
             icon.name: "view-refresh"
             enabled: !root.busy && !root.needsSetup
             onClicked: root.refreshNow()
@@ -230,7 +242,7 @@ ColumnLayout {
 
     Kirigami.Separator {
         Layout.fillWidth: true
-        visible: full.showList || full.showWeek || full.openItem !== null || full.hiddenOpen
+        visible: header.visible && (full.showList || full.showWeek || full.openItem !== null || full.hiddenOpen)
     }
 
     Item {

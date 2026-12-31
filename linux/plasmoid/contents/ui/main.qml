@@ -14,6 +14,10 @@ PlasmoidItem {
     readonly property var cfg: Plasmoid.configuration
     readonly property bool onDesktop: Plasmoid.formFactor === PlasmaCore.Types.Planar
                                       || Plasmoid.formFactor === PlasmaCore.Types.MediaCenter
+    // In the tray, Plasma puts its own bar above the widget: an arrow, the title, buttons.
+    readonly property bool inTray: Plasmoid.containment !== null && Plasmoid.containment.pluginName === "org.kde.plasma.systemtray"
+    readonly property bool arrowThere: inTray && Tools.trayHidden(root) > 0
+    readonly property bool arrowSwitches: arrowThere && cfg.arrow === "view"
 
     // Latest helper output and state.
     property var agenda: null
@@ -144,7 +148,8 @@ PlasmoidItem {
     }
 
     Plasmoid.icon: Qt.resolvedUrl("../icons/todayclasses.svg")
-    Plasmoid.title: i18n("Turku Classes")
+    // While it is open, the title is the text in Plasma's bar. Otherwise it names the icon.
+    Plasmoid.title: inTray && expanded ? barTitle : i18n("Turku Classes")
     Plasmoid.status: PlasmaCore.Types.ActiveStatus
     Plasmoid.backgroundHints: PlasmaCore.Types.DefaultBackground | PlasmaCore.Types.ConfigurableBackground
 
@@ -169,8 +174,18 @@ PlasmoidItem {
         if (secs < 12 * 3600 && dayPrefix(dayOf(nextItem)) === "")
             return i18n("%1 %2", Tools.plain(nextItem.title), Tools.relative(secs));
         if (ownDays[0].far)
-            return i18n("No classes until %1", dayPrefix(dayOf(nextItem)).trim());
+            return i18n("Next class %1", dayPrefix(dayOf(nextItem)).trim());
         return i18n("Next: %1", Tools.plain(nextItem.title));
+    }
+    // The same for Plasma's bar, which has room for one short line: the time comes first, as the end is cut.
+    readonly property string barTitle: {
+        if (errorText || needsSetup || !nextItem || nextItem.ongoing || ownDays[0].far)
+            return headline;
+        const secs = nextItem.start_ts - nowTs;
+        const day = dayPrefix(dayOf(nextItem));
+        const when = nextItem.all_day ? day.trim()
+            : secs < 12 * 3600 && day === "" ? Tools.relative(secs).replace(/^in /, "") : day + nextItem.start;
+        return when ? i18n("%1 · %2", when, nextItem.title) : headline;
     }
     // Plasma shows no box at all when both texts are empty.
     toolTipMainText: !cfg.showTooltip ? "" : !nextItem && allDays.length > 0 ? i18n("No upcoming classes of your own") : headline
@@ -278,9 +293,51 @@ PlasmoidItem {
         });
     }
 
+    function switchView() {
+        Plasmoid.configuration.view = weekView ? "list" : "week";
+    }
+
+    // Plasma's arrow does this when it is enabled, and otherwise opens the tray's drawer.
+    readonly property bool pageOpen: fullRepresentationItem !== null && (fullRepresentationItem.openItem !== null || fullRepresentationItem.hiddenOpen)
+    property PlasmaCore.Action backAction: PlasmaCore.Action {
+        enabled: root.pageOpen || (root.arrowSwitches && root.agenda !== null)
+        onTriggered: {
+            if (root.pageOpen)
+                root.fullRepresentationItem.closePage();
+            else
+                root.switchView();
+        }
+    }
+
+    // In the right-click menu. Those with a high priority are also buttons in Plasma's bar.
     Plasmoid.contextualActions: [
         PlasmaCore.Action {
-            text: i18n("Refresh timetable")
+            visible: root.inTray && root.agenda !== null && (root.hasHidden || root.showHidden)
+            priority: PlasmaCore.Action.HighPriority
+            text: root.showHidden ? i18n("Hidden shown (click to hide)") : i18n("Show hidden")
+            icon.name: root.showHidden ? "view-visible-symbolic" : "view-hidden-symbolic"
+            onTriggered: root.showHidden = !root.showHidden
+        },
+        PlasmaCore.Action {
+            // Only with the pop-up open, as the list is in it.
+            visible: root.inTray && root.expanded && root.agenda !== null && root.hasHidden
+            priority: PlasmaCore.Action.HighPriority
+            text: i18n("List everything hidden")
+            icon.name: "view-list-details-symbolic"
+            onTriggered: root.fullRepresentationItem.toggleHiddenList()
+        },
+        PlasmaCore.Action {
+            visible: root.inTray && root.agenda !== null
+            priority: root.arrowSwitches ? PlasmaCore.Action.LowPriority : PlasmaCore.Action.HighPriority
+            text: root.weekView ? i18n("Show the list") : i18n("Show the week")
+            icon.name: root.weekView ? "view-calendar-list" : "view-calendar-week"
+            onTriggered: root.switchView()
+        },
+        PlasmaCore.Action {
+            readonly property var updated: root.inTray && root.agenda && root.agenda.status ? root.agenda.status.last_success : null
+            priority: root.inTray ? PlasmaCore.Action.HighPriority : PlasmaCore.Action.NormalPriority
+            enabled: !root.busy && !root.needsSetup
+            text: updated ? i18n("Refresh timetable (updated %1)", Tools.when(updated)) : i18n("Refresh timetable")
             icon.name: "view-refresh"
             onTriggered: root.refreshNow()
         }

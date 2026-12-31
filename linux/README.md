@@ -35,7 +35,9 @@ link, cache and hidden-course list.
 ## Using it
 
 - **Left-click** the tray icon to open the timetable. **Middle-click** refreshes it.
-- **List or week:** the button at the top changes between the next classes and a week. Each widget remembers its own choice; the
+- **List or week:** the arrow at the top left of the tray's pop-up changes between the next classes and a week, and from a class or
+  the list of everything hidden it goes back. Plasma shows the arrow only when some tray icons are hidden; without it, and on the desktop or
+  a panel, a button does the same. Under *Appearance* the arrow can open the hidden icons instead, as in other tray widgets. Each widget remembers its own choice; the
   tray begins with the week, the desktop with the list. To see both at once, add the widget to the desktop twice.
 - **Click a class** to see its room, full address and description, such as the teacher. The texts can be copied. From there you can also:
   - **Mark as important,** for example an exam. It gets a ★ and stands out in the week and the list. The mark follows the class if
@@ -153,7 +155,7 @@ to see your day whenever a terminal opens.
 - Finished classes and empty days are hidden. Headings show *Today · 15.12.2026*,
   *Tomorrow · …*, then the weekday. Days a week or more ahead also say how far they are
   (*Friday · 15.1.2027 · in 19 days*) in another color, and when nothing comes before them
-  the widget says *No classes until Friday 15.1.*
+  the widget says *Next class Friday 15.1.*
 - Days shown can be **Automatic** or 1–5. Automatic shows the first two teaching
   days, then adds more as long as they fit completely. Later classes are found
   even after long breaks (up to 200 days ahead).

@@ -29,6 +29,14 @@ TestCase {
         compare([30, 59 * 60, 3600, 5400, 7199 - 60, 7200].map(Tools.badge), ["1m", "59m", "1h", "1h", "1h", "2h"]);
     }
 
+    // The tray is found from any depth, and a panel or the desktop has none.
+    function test_trayHidden() {
+        const tray = { hiddenLayout: { itemCount: 3 }, parent: null };
+        compare(Tools.trayHidden({ parent: { parent: tray } }), 3);
+        compare(Tools.trayHidden({ parent: { parent: null } }), 0);
+        compare(Tools.trayHidden({ parent: null }), 0);
+    }
+
     // Every box around the widget, and nothing else.
     function test_hideHoverBox() {
         let hidden = 0;

@@ -32,10 +32,11 @@ ColumnLayout {
 
     spacing: Kirigami.Units.smallSpacing
     Keys.onEscapePressed: closed()
-    onVisibleChanged: if (visible) back.forceActiveFocus()
+    onVisibleChanged: if (visible) (back.visible ? back : details).forceActiveFocus()
 
     PlasmaComponents3.ToolButton {
         id: back
+        visible: !root.arrowThere   // the arrow above does this
         icon.name: "go-previous-symbolic"
         text: i18n("Back")
         onClicked: details.closed()

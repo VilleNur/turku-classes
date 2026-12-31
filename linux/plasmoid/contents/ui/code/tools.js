@@ -212,3 +212,12 @@ function hideHoverBox(item) {
         if (typeof p.hideImmediately === "function")
             p.hideImmediately();
 }
+
+// How many icons the system tray around the widget keeps in its drawer. Its pop-up has the
+// arrow at the top left only when there are some.
+function trayHidden(item) {
+    for (let p = item.parent; p; p = p.parent)
+        if (p.hiddenLayout && p.hiddenLayout.itemCount !== undefined)
+            return p.hiddenLayout.itemCount;
+    return 0;
+}

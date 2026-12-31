@@ -10,6 +10,7 @@ KCM.SimpleKCM {
     id: page
 
     property string cfg_view
+    property string cfg_arrow
     property alias cfg_weekDays: weekDaysSpin.value
     property alias cfg_weekNext: weekNextCheck.checked
     property string cfg_weekend
@@ -32,6 +33,12 @@ KCM.SimpleKCM {
     readonly property bool onDesktop: Plasmoid.formFactor === PlasmaCore.Types.Planar
                                       || Plasmoid.formFactor === PlasmaCore.Types.MediaCenter
 
+    readonly property bool inTray: Plasmoid.containment !== null && Plasmoid.containment.pluginName === "org.kde.plasma.systemtray"
+
+    readonly property var arrows: [
+        { value: "view", label: i18n("Switch between the list and the week") },
+        { value: "tray", label: i18n("Open the hidden tray icons") }
+    ]
     readonly property var accents: [
         { value: "system", label: i18n("Plasma's accent colour") },
         { value: "clementine", label: i18n("Clementine") },
@@ -60,7 +67,22 @@ KCM.SimpleKCM {
             onActivated: page.cfg_view = currentIndex === 1 ? "week" : "list"
         }
         Hint {
-            text: i18n("The button at the top of the widget changes this too. For both at once, add the widget to the desktop twice.")
+            text: page.inTray && page.cfg_arrow === "view"
+                ? i18n("The arrow at the top left of the pop-up changes this too.")
+                : i18n("The button at the top of the widget changes this too. For both at once, add the widget to the desktop twice.")
+        }
+        QQC2.ComboBox {
+            visible: page.inTray
+            Kirigami.FormData.label: i18n("Arrow at the top left:")
+            model: page.arrows
+            textRole: "label"
+            valueRole: "value"
+            currentIndex: Math.max(0, (page.arrows || []).findIndex(a => a.value === page.cfg_arrow))
+            onActivated: page.cfg_arrow = currentValue
+        }
+        Hint {
+            visible: page.inTray
+            text: i18n("From a class or the list of everything hidden, it always goes back to the timetable. Plasma shows the arrow only when some tray icons are hidden. Without it, a button switches the view.")
         }
 
         QQC2.SpinBox {
