@@ -1,6 +1,7 @@
 package fi.todayclasses
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeekTest {
@@ -15,6 +16,25 @@ class WeekTest {
         assertEquals(listOf(false, true, false), lines(Week.LINE))
         assertEquals(listOf(false, false, false), lines(Week.SHOW))
         assertEquals(listOf(false, false), lines(Week.HIDE))
+    }
+
+    @Test
+    fun thePagesSkipDaysThatAreKnownToBeEmpty() {
+        fun starts(start: Int) = (0..3).map { Week.from(it, start, 7) }
+        assertEquals(listOf(0, 7, 14, 21), starts(0))
+        assertEquals(listOf(0, 11, 18, 25), starts(11))
+        // The page of a day is the one that has it.
+        for (start in listOf(0, 7, 11, 26)) for (days in 1..7) if (start == 0 || start >= days) for (away in start..60) {
+            val from = Week.from(Week.page(away, start, days), start, days)
+            assertTrue("$away, $start, $days", away in from until from + days)
+        }
+        assertEquals(0, Week.page(3, 11, 7))
+    }
+
+    @Test
+    fun laterDaysSayWhenTheyAreTheFirstOnes() {
+        fun first(from: Int, next: Int?) = WeekPage(0, from, listOf(day(false).copy(daysAway = from), day(false).copy(daysAway = from + 1)), next?.let { Later("2027-01-11", "Monday", it) }, null).first?.daysAway
+        assertEquals(listOf(11, 12, null, null, null), listOf(first(11, 11), first(11, 12), first(11, 4), first(11, null), first(0, 0)))
     }
 
     @Test

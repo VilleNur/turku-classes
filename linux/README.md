@@ -62,12 +62,15 @@ link, cache and hidden-course list.
 
 ### The week
 
-The week begins from today and moves on every day, so it always shows what is ahead. Set under *Appearance*:
+The week begins from today and moves on every day, so it always shows what is ahead. When these days have no classes, it opens
+on the next days that have, and a coloured band says how far they are: *Next classes in 11 days · No classes before Monday 11.01.* The
+dates and day names of later days have that colour too. **Today** shows the empty days. Set under *Appearance*:
 
 - **Days:** 1 to 7, weekends included.
+- **When they have no classes:** open on the next classes (usual), or always begin from today.
 - **Weekend days without classes:** a thin line, like other days, or hidden. A Saturday or Sunday with a class is always shown.
 
-The arrows go to later days and back. When there are no classes, it tells when the next one is, with a button that goes there.
+The arrows go to later days and back. Days without classes tell when the next one is, with a button that goes there.
 Today's finished classes stay, but fainter, and a red line shows the time now. The days are columns, or below each other
 in a narrow widget: make it wider for columns. The tray's pop-up can be made larger by dragging its edge, but its size is shared by all tray icons.
 

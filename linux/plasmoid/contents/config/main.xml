@@ -40,6 +40,10 @@
       <min>1</min>
       <max>7</max>
     </entry>
+    <entry name="weekNext" type="Bool">
+      <label>When the days of the week view have no classes, it opens on the next classes</label>
+      <default>true</default>
+    </entry>
     <entry name="weekend" type="String">
       <label>Weekend days without classes in the week view: "line", "show" or "hide"</label>
       <default>line</default>

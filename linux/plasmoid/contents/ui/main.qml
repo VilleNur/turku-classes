@@ -27,6 +27,9 @@ PlasmoidItem {
     readonly property bool weekView: cfg.view === "week" || (cfg.view === "" && !onDesktop)
     property var schedule: null
     property int weekOffset: 0
+    // Until the user goes to other days: from today, or from the next classes if these days have none (unless turned off).
+    property bool weekAuto: true
+    readonly property string weekFrom: !weekAuto ? String(weekOffset) : cfg.weekNext ? "next" : "0"
     // Hidden classes too, to bring one back. Never for the countdown and reminders.
     property bool showHidden: false
     onShowHiddenChanged: poll(true)
@@ -36,6 +39,7 @@ PlasmoidItem {
     readonly property real nowMinute: schedule && agenda ? schedule.now_min + (nowTs - agenda.now) / 60 : 0
 
     function showWeek(offset) {
+        weekAuto = false;
         weekOffset = Math.max(0, offset);
         poll(true);
     }
@@ -200,7 +204,7 @@ PlasmoidItem {
     }
 
     function agendaArgs(offline) {
-        const a = ["agenda", "--json", "--days", "5", "--schedule", String(cfg.weekDays), "--from", String(weekOffset)];
+        const a = ["agenda", "--json", "--days", "5", "--schedule", String(cfg.weekDays), "--from", weekFrom];
         if (showHidden)
             a.push("--hidden");
         if (cfg.timezone && cfg.timezone.trim() !== "")
@@ -216,7 +220,7 @@ PlasmoidItem {
 
     function poll(offline) {
         running += 1;
-        const offset = weekOffset, hidden = showHidden;
+        const from = weekFrom, hidden = showHidden;
         exec.run(agendaArgs(offline), (code, out, err) => {
             running -= 1;
             if (hidden !== showHidden)
@@ -228,10 +232,12 @@ PlasmoidItem {
                 errorText = "";
                 agenda = r.data;
                 const s = r.data.schedule;
-                if (s && schedule && s.today !== schedule.today && weekOffset > 0) {
-                    showWeek(0);   // a new day: begin from today again
-                } else if (s && offset === weekOffset) {
+                if (s && schedule && s.today !== schedule.today && !weekAuto) {
+                    weekAuto = true;   // a new day: begin again
+                    poll(true);
+                } else if (s && from === weekFrom) {
                     schedule = s;   // not the answer to an earlier page
+                    weekOffset = s.from;
                 }
             }
             nowTs = Date.now() / 1000;
@@ -298,7 +304,7 @@ PlasmoidItem {
 
     onExpandedChanged: {
         if (!root.expanded) {
-            root.weekOffset = 0;
+            root.weekAuto = true;
             root.showHidden = false;
         }
         root.poll(true);
@@ -338,5 +344,6 @@ PlasmoidItem {
         target: Plasmoid.configuration
         function onTimezoneChanged() { root.poll(true); }
         function onWeekDaysChanged() { root.poll(true); }
+        function onWeekNextChanged() { root.weekAuto = true; root.poll(true); }
     }
 }

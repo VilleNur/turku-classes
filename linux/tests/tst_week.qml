@@ -27,6 +27,17 @@ TestCase {
         compare(Tools.weekDays(null, "line"), []);
     }
 
+    function test_firstClasses() {
+        const days = ["2027-01-11", "2027-01-12"].map(d => ({ date: d }));
+        const first = (from, date) => { const n = Tools.firstClasses({ from: from, days: days, next: date ? { date: date } : null }); return n ? n.date : null; };
+        compare(first(11, "2027-01-11"), "2027-01-11");
+        compare(first(10, "2027-01-12"), "2027-01-12");
+        compare(first(0, "2027-01-11"), null);   // from today: nothing to explain
+        compare(first(11, "2027-01-04"), null);  // there are classes before these days
+        compare(first(11, null), null);
+        compare(Tools.firstClasses(null), null);
+    }
+
     function test_hours() {
         const h = (...items) => { const r = Tools.hours([day(false, items)]); return [r.from, r.to]; };
         compare(h(item(8.25, 10), item(14, 15.75)), [8, 16]);

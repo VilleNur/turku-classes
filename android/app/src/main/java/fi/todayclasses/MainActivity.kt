@@ -72,6 +72,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -177,7 +178,11 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     /** The pages of the week view that have been looked at, and how many there are up to the last class. */
     val weeks = remember { mutableStateMapOf<Int, WeekPage>() }
     var pages by rememberSaveable { mutableIntStateOf(1) }
-    val pager = rememberPagerState { pages }
+    /** How many days from today the first classes are, when the first page has none; otherwise 0. Null until it is known. */
+    var start by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Opens on the first classes, unless that is turned off. Another start, such as on the next day, begins again from there.
+    val first = if ((start ?: 0) > 0 && remember { Week.next(ctx) }) 1 else 0
+    val pager = key(start) { rememberPagerState(first) { maxOf(pages, first + 1) } }
     val go: (Int) -> Unit = { scope.launch { pager.animateScrollToPage(it) } }
     var version by remember { mutableIntStateOf(0) }
 
@@ -224,7 +229,12 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     LaunchedEffect(noneHidden) { if (noneHidden) setShowHidden(false) }
 
     val showWeek = weekOn && error == null && agenda?.needsSetup == false
-    val nav = @Composable { WeekNav(pager.currentPage, pager.currentPage >= pages - 1, weeks[pager.currentPage], go) }
+    LaunchedEffect(showWeek, version) {
+        if (showWeek) attempt { Core.loadWeek(ctx, null, weekDays, showHidden).let { w ->
+            if (w.from != start) { weeks.clear(); pages = 1; start = w.from }
+        } }
+    }
+    val nav = @Composable { WeekNav(pager.currentPage, pager.currentPage >= pager.pageCount - 1, weeks[pager.currentPage], go) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -278,15 +288,15 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
                 a.needsSetup -> Message("Add your timetable", "Paste your calendar link in the settings, or add single courses there.") {
                     Button(openSettings) { Text("Open settings") }
                 }
-                weekOn -> HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
-                    LaunchedEffect(page, version) {
-                        attempt { Core.loadWeek(ctx, page * weekDays, weekDays, showHidden).let { w ->
+                weekOn -> start?.let { from -> HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                    LaunchedEffect(page, version, from) {
+                        attempt { Core.loadWeek(ctx, Week.from(page, from, weekDays), weekDays, showHidden).let { w ->
                             weeks[page] = w
-                            pages = if (w.later == null) page + 1 else maxOf(pages, w.later.daysAway / weekDays + 1)
+                            pages = if (w.later == null) page + 1 else maxOf(pages, Week.page(w.later.daysAway, from, weekDays) + 1)
                         } }
                     }
-                    weeks[page]?.let { w -> WeekDays(w, weekend, { open = Reminders.key(it) }) { days -> go(days / weekDays) } }
-                }
+                    weeks[page]?.let { w -> WeekDays(w, weekend, { open = Reminders.key(it) }) { days -> go(Week.page(days, from, weekDays)) } }
+                } }
                 a.days.isEmpty() -> Message("No upcoming classes", "Enjoy the free time.")
                 else -> LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp)) {
                     a.days.forEach { d ->
@@ -423,6 +433,13 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
                     FilledTonalButton({ dialog = "paste" }) { Text("Paste timetable") }
                 }
                 NoticeSettings(agenda)
+                WeekSettings()
+                Section("Home screen widget")
+                FilledTonalButton({
+                    val m = ctx.getSystemService(AppWidgetManager::class.java)
+                    if (!m.requestPinAppWidget(ComponentName(ctx, ClassesWidgetReceiver::class.java), null, null))
+                        message = "Add it by holding down on an empty part of the home screen and choosing Widgets."
+                }) { Text("Add widget") }
                 Section("Other devices")
                 Text("Copy a code with the courses you added separately and what you have hidden or marked as important, and paste it on the computer or another phone.", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -433,13 +450,6 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
                     }, enabled = !busy) { Text("Copy code") }
                     FilledTonalButton({ dialog = "code" }, enabled = !busy) { Text("Paste code") }
                 }
-                WeekSettings()
-                Section("Home screen widget")
-                FilledTonalButton({
-                    val m = ctx.getSystemService(AppWidgetManager::class.java)
-                    if (!m.requestPinAppWidget(ComponentName(ctx, ClassesWidgetReceiver::class.java), null, null))
-                        message = "Add it by holding down on an empty part of the home screen and choosing Widgets."
-                }) { Text("Add widget") }
                 Section("Courses")
                 if (agenda?.courses.isNullOrEmpty()) Text("No upcoming courses yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (agenda?.hidden?.isNotEmpty() == true) FilledTonalButton(openHidden, Modifier.padding(bottom = 4.dp)) { Text("See everything hidden") }
@@ -603,6 +613,7 @@ private fun NoticeSettings(agenda: Agenda?) {
 private fun WeekSettings() {
     val ctx = LocalContext.current
     var days by remember { mutableIntStateOf(Week.days(ctx)) }
+    var next by remember { mutableStateOf(Week.next(ctx)) }
     var weekend by remember { mutableStateOf(Week.weekend(ctx)) }
     var sideways by remember { mutableStateOf(Week.sideways(ctx)) }
     Section("Week view")
@@ -611,6 +622,7 @@ private fun WeekSettings() {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         (1..7).forEach { n -> FilterChip(days == n, { days = n; Week.setDays(ctx, n) }, { Text("$n") }) }
     }
+    SwitchRow("Open on the next classes when these days have none", next) { next = it; Week.setNext(ctx, it) }
     Text("Weekend days without classes", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(Week.LINE to "A thin line", Week.SHOW to "Like other days", Week.HIDE to "Hidden").forEach { (value, text) ->

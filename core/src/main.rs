@@ -64,7 +64,8 @@ re-checked against the study guide twice a day.
 Options:
   --days <1-5>          How many teaching days to show (default: 2 in the terminal, 5 in JSON)
   --schedule <1-7>      With agenda --json: also every day of a week view, empty ones too
-  --from <DAYS>         With --schedule: how many days from today it begins (default: 0)
+  --from <DAYS|next>    With --schedule: how many days from today it begins (default: 0); with next, from
+                        the first day that has classes if the days from today have none
   --hidden              With agenda --json: the hidden classes too, marked as hidden
   --tz <ZONE>           Time zone such as Europe/Helsinki (default: settings, then system)
   --offline             Use the saved timetable; do not download
@@ -98,6 +99,8 @@ struct Opts {
     days: Option<usize>,
     schedule: Option<i64>,
     from: i64,
+    /// From the next classes, if the days from today have none.
+    from_next: bool,
     hidden: bool,
     at: Option<i64>,
     tz: Option<String>,
@@ -150,7 +153,10 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Opts, String> {
             }
             "--from" => {
                 let v = val("--from")?;
-                o.from = v.parse::<i64>().map_err(|_| format!("--from expects a number of days, got {v}"))?.clamp(0, agenda::MAX_FROM);
+                o.from_next = v == "next";
+                if !o.from_next {
+                    o.from = v.parse::<i64>().map_err(|_| format!("--from expects a number of days or next, got {v}"))?.clamp(0, agenda::MAX_FROM);
+                }
             }
             "--at" => o.at = Some(val("--at")?.parse().map_err(|_| "--at expects the start in seconds")?),
             "--tz" => o.tz = Some(val("--tz")?),
@@ -543,7 +549,11 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
                 "has_courses": !added_list.is_empty(),
                 "courses": course_list,
                 "added": added_json,
-                "schedule": o.schedule.map(|n| agenda::build_schedule(&sources, o.hidden, now, tz, o.from, n)),
+                "schedule": o.schedule.map(|n| if o.from_next {
+                    agenda::next_schedule(&sources, o.hidden, now, tz, n)
+                } else {
+                    agenda::build_schedule(&sources, o.hidden, now, tz, o.from, n)
+                }),
             }),
         };
         println!("{out}");

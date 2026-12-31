@@ -60,7 +60,10 @@ data class WeekDay(val date: String, val weekday: String, val label: String, val
 /** The first day with a class after a week. */
 data class Later(val date: String, val weekday: String, val daysAway: Int)
 /** Some days in a row, empty ones too. [now] is the minute of today. */
-data class WeekPage(val now: Int, val days: List<WeekDay>, val later: Later?)
+data class WeekPage(val now: Int, val from: Int, val days: List<WeekDay>, val next: Later?, val later: Later?) {
+    /** The day of the first classes, when these days begin later than today and there are none before them. */
+    val first get() = next?.takeIf { n -> from > 0 && days.any { it.daysAway == n.daysAway } }
+}
 data class Offering(val id: String, val code: String, val name: String, val university: String, val upcoming: Int)
 /** A saved link, or the courses added by hand (id "added"). The link itself is never read back. */
 data class Calendar(
@@ -133,20 +136,23 @@ object Core {
     }
     /** The saved timetable with the hidden classes in its days. Only for the list in the app: the widget and the reminders never get it. */
     suspend fun loadWithHidden(ctx: Context): Agenda = run(ctx, "agenda", "--offline", "--hidden", offline = true, read = ::agendaOf)
-    /** [days] days of the saved timetable, from [from] days after today. */
-    suspend fun loadWeek(ctx: Context, from: Int, days: Int, hidden: Boolean): WeekPage {
-        val args = listOf("agenda", "--offline", "--days", "1", "--schedule", "$days", "--from", "$from") + if (hidden) listOf("--hidden") else emptyList()
+    /** [days] days of the saved timetable, from [from] days after today. Null: from today, or from the next classes if those days have none. */
+    suspend fun loadWeek(ctx: Context, from: Int?, days: Int, hidden: Boolean): WeekPage {
+        fun day(j: JSONObject?) = j?.let { Later(it.getString("date"), it.getString("weekday"), it.getInt("days_away")) }
+        val args = listOf("agenda", "--offline", "--days", "1", "--schedule", "$days", "--from", from?.toString() ?: "next") + if (hidden) listOf("--hidden") else emptyList()
         return run(ctx, *args.toTypedArray(), offline = true) { j ->
             val s = j.getJSONObject("schedule")
             WeekPage(
                 s.getInt("now_min"),
+                s.getInt("from"),
                 s.getJSONArray("days").map { d ->
                     WeekDay(
                         d.getString("date"), d.getString("weekday"), d.getString("label"), d.getInt("days_away"), d.getBoolean("weekend"),
                         d.getJSONArray("items").map { Slot(item(it), it.getInt("from_min"), it.getInt("to_min")) },
                     )
                 },
-                s.optJSONObject("later")?.let { Later(it.getString("date"), it.getString("weekday"), it.getInt("days_away")) },
+                day(s.optJSONObject("next")),
+                day(s.optJSONObject("later")),
             )
         }
     }

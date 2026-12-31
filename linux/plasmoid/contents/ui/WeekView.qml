@@ -18,6 +18,8 @@ ColumnLayout {
     readonly property int wholeDays: days.filter(d => !d.line).length
     readonly property bool empty: !days.some(d => d.items.length > 0)
     readonly property var hours: Tools.hours(days)
+    // These days are later than today, and there are no classes before them.
+    readonly property var first: Tools.firstClasses(schedule)
     readonly property bool hasAllDay: days.some(d => d.items.some(i => i.all_day))
 
     readonly property real lineSize: Kirigami.Units.smallSpacing + 1   // a weekend day without classes
@@ -25,12 +27,16 @@ ColumnLayout {
     readonly property bool columns: width - hourWidth - (days.length - wholeDays) * (lineSize + 2) >= wholeDays * Kirigami.Units.gridUnit * 3.9 * zoom
 
     // How high it would like to be, for the pop-up.
-    readonly property real wantedHeight: nav.implicitHeight + spacing
+    readonly property real wantedHeight: nav.implicitHeight + spacing + (first ? notice.implicitHeight + spacing : 0)
         + (empty ? Kirigami.Units.gridUnit * 9
                  : columns ? Kirigami.Units.gridUnit * (3 + (hours.to - hours.from) * 2) : rows.implicitHeight)
 
     function dayName(d) {
         return d.days_away === 0 ? i18n("Today") : d.weekday.slice(0, 3);
+    }
+
+    function dayColor(d) {
+        return d.days_away === 0 ? root.accentColor : root.weekOffset > 0 ? root.farColor : Kirigami.Theme.textColor;
     }
 
     spacing: Kirigami.Units.smallSpacing
@@ -51,7 +57,8 @@ ColumnLayout {
             display: QQC2.AbstractButton.IconOnly
             text: i18n("Earlier days")
             enabled: root.weekOffset > 0
-            onClicked: root.showWeek(root.weekOffset - root.cfg.weekDays)
+            // The days between are known to be empty.
+            onClicked: root.showWeek(week.first ? 0 : root.weekOffset - root.cfg.weekDays)
             PlasmaComponents3.ToolTip.text: text
             PlasmaComponents3.ToolTip.visible: hovered
             PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
@@ -62,7 +69,7 @@ ColumnLayout {
             text: i18n("Later days")
             // Nothing to see after the last class.
             enabled: week.schedule !== null && week.schedule.later !== null
-            onClicked: root.showWeek(root.weekOffset + root.cfg.weekDays)
+            onClicked: root.showWeek(week.empty ? week.schedule.later.days_away : root.weekOffset + root.cfg.weekDays)
             PlasmaComponents3.ToolTip.text: text
             PlasmaComponents3.ToolTip.visible: hovered
             PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
@@ -86,6 +93,38 @@ ColumnLayout {
             icon.name: "go-jump-today"
             text: i18n("Today")
             onClicked: root.showWeek(0)
+        }
+    }
+
+    // It must not look like this week.
+    Rectangle {
+        id: notice
+        visible: week.first !== null
+        Layout.fillWidth: true
+        implicitHeight: noticeText.implicitHeight + Kirigami.Units.smallSpacing * 2
+        radius: Kirigami.Units.cornerRadius
+        color: root.tint(root.farColor, 0.18)
+        Rectangle {
+            width: 4
+            height: parent.height
+            radius: 2
+            color: root.farColor
+        }
+        PlasmaComponents3.Label {
+            id: noticeText
+            anchors.verticalCenter: parent.verticalCenter
+            x: Kirigami.Units.largeSpacing + 2
+            width: parent.width - x - Kirigami.Units.smallSpacing
+            wrapMode: Text.WordWrap
+            textFormat: Text.StyledText
+            font.pointSize: Kirigami.Theme.defaultFont.pointSize * week.zoom
+            text: {
+                const f = week.first;
+                if (!f)
+                    return "";
+                const when = f.days_away === 1 ? i18n("Next classes tomorrow") : i18n("Next classes in %1 days", f.days_away);
+                return "<b><font color=\"" + root.farColor + "\">" + when + "</font></b> · " + i18n("No classes before %1", f.weekday + " " + Tools.shortDate(f.date));
+            }
         }
     }
 
@@ -146,7 +185,7 @@ ColumnLayout {
                             text: week.dayName(head.modelData)
                             font.bold: true
                             font.pointSize: Kirigami.Theme.defaultFont.pointSize * week.zoom
-                            color: head.modelData.days_away === 0 ? root.accentColor : Kirigami.Theme.textColor
+                            color: week.dayColor(head.modelData)
                             elide: Text.ElideRight
                         }
                         PlasmaComponents3.Label {
@@ -295,7 +334,7 @@ ColumnLayout {
                                 text: week.dayName(dayRow.modelData)
                                 font.bold: true
                                 font.pointSize: Kirigami.Theme.defaultFont.pointSize * week.zoom
-                                color: dayRow.modelData.days_away === 0 ? root.accentColor : Kirigami.Theme.textColor
+                                color: week.dayColor(dayRow.modelData)
                             }
                             PlasmaComponents3.Label {
                                 text: Tools.shortDate(dayRow.modelData.date)

@@ -40,10 +40,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,12 +66,21 @@ object Week {
     /** Whether a phone on its side always shows the week. */
     fun sideways(ctx: Context) = prefs(ctx).getBoolean("sideways", true)
     fun days(ctx: Context) = prefs(ctx).getInt("days", 7).coerceIn(1, 7)
+    /** Whether it opens on the next classes when the days from today have none. */
+    fun next(ctx: Context) = prefs(ctx).getBoolean("next", true)
     /** A weekend day without classes: [LINE], [SHOW] or [HIDE]. */
     fun weekend(ctx: Context) = prefs(ctx).getString("weekend", LINE)!!
     fun setOn(ctx: Context, on: Boolean) = prefs(ctx).edit { putBoolean("on", on) }
     fun setSideways(ctx: Context, on: Boolean) = prefs(ctx).edit { putBoolean("sideways", on) }
     fun setDays(ctx: Context, days: Int) = prefs(ctx).edit { putInt("days", days) }
+    fun setNext(ctx: Context, on: Boolean) = prefs(ctx).edit { putBoolean("next", on) }
     fun setWeekend(ctx: Context, weekend: String) = prefs(ctx).edit { putString("weekend", weekend) }
+
+    // The pages of [days] days. With classes only from [start] days on, the first page is the empty one of today, and the next one begins there.
+    /** How many days from today [page] begins. */
+    fun from(page: Int, start: Int, days: Int) = if (start == 0) page * days else if (page == 0) 0 else start + (page - 1) * days
+    /** The page with the day that is [away] days from today. */
+    fun page(away: Int, start: Int, days: Int) = if (start == 0) away / days else if (away < start) 0 else 1 + (away - start) / days
 
     fun shortDate(iso: String) = iso.split("-").let { "${it[2]}.${it[1]}." }
 
@@ -122,11 +134,28 @@ internal fun WeekNav(page: Int, last: Boolean, week: WeekPage?, go: (Int) -> Uni
 internal fun WeekDays(week: WeekPage, weekend: String, open: (Item) -> Unit, goTo: (daysAway: Int) -> Unit) {
     if (week.days.all { it.slots.isEmpty() }) return NoClasses(week, goTo)
     val days = Week.shown(week.days, weekend)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val hours = with(LocalDensity.current) { 12.sp.toDp() } * 2
-        val whole = days.count { !it.second }
-        val needed = with(LocalDensity.current) { 12.sp.toDp() } * 6   // for one day
-        if ((maxWidth - 24.dp - hours - LINE_ROOM * (days.size - whole)) / whole >= needed) Columns(week, days, hours, open) else Rows(days, open)
+    Column(Modifier.fillMaxSize()) {
+        week.first?.let { LaterNotice(it) }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val hours = with(LocalDensity.current) { 12.sp.toDp() } * 2
+            val whole = days.count { !it.second }
+            val needed = with(LocalDensity.current) { 12.sp.toDp() } * 6   // for one day
+            if ((maxWidth - 24.dp - hours - LINE_ROOM * (days.size - whole)) / whole >= needed) Columns(week, days, hours, open) else Rows(days, week.from > 0, open)
+        }
+    }
+}
+
+/** Says that these days are not this week. */
+@Composable
+private fun LaterNotice(first: Later) {
+    val colour = dayColor(true)
+    val text = buildAnnotatedString {
+        withStyle(SpanStyle(colour, fontWeight = FontWeight.Bold)) { append(if (first.daysAway == 1) "Next classes tomorrow" else "Next classes in ${first.daysAway} days") }
+        append(" · No classes before ${first.weekday} ${Week.shortDate(first.date)}")
+    }
+    Row(Modifier.fillMaxWidth().padding(16.dp, 2.dp, 16.dp, 8.dp).clip(RoundedCornerShape(6.dp)).background(colour.copy(alpha = 0.16f)).height(IntrinsicSize.Min)) {
+        Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
+        Text(text, Modifier.padding(10.dp, 7.dp), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -142,9 +171,9 @@ private fun NoClasses(week: WeekPage, goTo: (Int) -> Unit) {
 }
 
 @Composable
-private fun DayName(d: WeekDay, modifier: Modifier = Modifier) = Column(modifier) {
+private fun DayName(d: WeekDay, later: Boolean, modifier: Modifier = Modifier) = Column(modifier) {
     val c = MaterialTheme.colorScheme
-    Text(d.name, color = if (d.daysAway == 0) c.primary else c.onSurface, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+    Text(d.name, color = if (d.daysAway == 0) c.primary else if (later) dayColor(true) else c.onSurface, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1)
     Text(d.shortDate, color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
 }
 
@@ -154,12 +183,12 @@ private fun FreeLine(d: WeekDay, modifier: Modifier) =
     Box(modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)).semantics { contentDescription = "${d.weekday} ${d.shortDate}: no classes" })
 
 @Composable
-private fun Rows(days: List<Pair<WeekDay, Boolean>>, open: (Item) -> Unit) =
+private fun Rows(days: List<Pair<WeekDay, Boolean>>, later: Boolean, open: (Item) -> Unit) =
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 32.dp), Arrangement.spacedBy(10.dp)) {
         days.forEach { (d, line) ->
             if (line) FreeLine(d, Modifier.fillMaxWidth().height(3.dp))
             else Row(verticalAlignment = if (d.slots.isEmpty()) Alignment.CenterVertically else Alignment.Top) {
-                DayName(d, Modifier.width(with(LocalDensity.current) { 14.sp.toDp() } * 4))
+                DayName(d, later, Modifier.width(with(LocalDensity.current) { 14.sp.toDp() } * 4))
                 Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                     if (d.slots.isEmpty()) Text("No classes", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     d.slots.forEach { ClassBlock(it.item, Modifier.fillMaxWidth()) { open(it.item) } }
@@ -177,7 +206,7 @@ private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, hourWidt
         days.forEach { (d, thin) ->
             if (thin) Spacer(Modifier.width(line))
             else Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                DayName(d)
+                DayName(d, week.from > 0)
                 d.slots.filter { it.item.allDay }.forEach { ClassBlock(it.item, Modifier.fillMaxWidth().height(textHeight + 4.dp), lines = 1) { open(it.item) } }
             }
         }

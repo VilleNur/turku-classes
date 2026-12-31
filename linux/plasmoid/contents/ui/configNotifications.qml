@@ -10,12 +10,8 @@ KCM.SimpleKCM {
 
     Kirigami.FormLayout {
         QQC2.CheckBox {
-            id: changesCheck
-            Kirigami.FormData.label: i18n("Notify:")
-            text: i18n("When a class is moved, added or cancelled, or its room changes")
-        }
-        QQC2.CheckBox {
             id: notifyCheck
+            Kirigami.FormData.label: i18n("Notify:")
             text: i18n("Before each class")
         }
         QQC2.SpinBox {
@@ -25,6 +21,10 @@ KCM.SimpleKCM {
             from: 1
             to: 120
             editable: true
+        }
+        QQC2.CheckBox {
+            id: changesCheck
+            text: i18n("When a class is moved, added or cancelled, or its room changes")
         }
 
         Item {

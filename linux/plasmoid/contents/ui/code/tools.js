@@ -119,6 +119,13 @@ function weekDays(days, weekend) {
     return out;
 }
 
+// The day of the first classes, when these days begin later than today and there are none before them; or null.
+function firstClasses(schedule) {
+    const n = schedule && schedule.from > 0 ? schedule.next : null;
+    const days = n ? schedule.days : [];
+    return n && days.some(d => d.date === n.date) ? n : null;
+}
+
 // The hours the week view needs, whole ones and at least four: { from, to }
 function hours(days) {
     let from = 24, to = 0;

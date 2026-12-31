@@ -111,7 +111,7 @@ pub struct ScheduleDay {
     pub items: Vec<Slot>,
 }
 
-/// The next day with classes, other than cancelled ones, after the days shown.
+/// A day with classes, other than cancelled ones.
 #[derive(Debug, Serialize)]
 pub struct Later {
     pub date: String,
@@ -128,6 +128,9 @@ pub struct Schedule {
     /// The time now, in minutes from midnight.
     pub now_min: u32,
     pub days: Vec<ScheduleDay>,
+    /// The first day with classes from today on, so that the week view can say when there are none before it.
+    pub next: Option<Later>,
+    /// The first one after the days shown.
     pub later: Option<Later>,
 }
 
@@ -285,6 +288,15 @@ fn dates(o: &Occurrence, tz: Tz) -> (NaiveDate, NaiveDate) {
     (first, last.max(first))
 }
 
+/// The days that the week view opens with: from today, or if they have no classes, from the first day that has.
+pub fn next_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz, count: i64) -> Schedule {
+    let s = build_schedule(sources, all, now, tz, 0, count);
+    match &s.later {
+        Some(l) if s.days.iter().all(|d| d.items.is_empty()) => build_schedule(sources, all, now, tz, l.days_away, count),
+        _ => s,
+    }
+}
+
 /// The `count` days that begin `from` days from today, for the week view. With `all`, hidden classes too.
 pub fn build_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz, from: i64, count: i64) -> Schedule {
     let here = now.with_timezone(&tz);
@@ -292,16 +304,20 @@ pub fn build_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz,
     let first = today + Duration::days(from);
     let after = first + Duration::days(count);
     let mut by_day: BTreeMap<NaiveDate, Vec<Item>> = first.iter_days().take(count as usize).map(|d| (d, Vec::new())).collect();
-    let mut later: Option<NaiveDate> = None;
+    let (mut next, mut later): (Option<NaiveDate>, Option<NaiveDate>) = (None, None);
+    let first_of = |found: Option<NaiveDate>, d: NaiveDate| Some(found.map_or(d, |f| f.min(d)));
 
     for source in sources {
         for o in source.occurrences.iter().filter(|o| all || !source.hides(o, tz)) {
             let (start, end) = dates(o, tz);
+            if end >= today && !o.cancelled {
+                next = first_of(next, start.max(today));
+            }
             if start >= after {
                 if o.cancelled {
                     continue;
                 }
-                later = Some(later.map_or(start, |d| d.min(start)));
+                later = first_of(later, start);
             } else if end >= first {
                 let item = item_of(source, o, now.timestamp(), tz);
                 for (_, items) in by_day.range_mut(start.max(first)..=end) {
@@ -330,12 +346,14 @@ pub fn build_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz,
             items: items.into_iter().map(|i| Slot { from_min: minute(i.start_ts, date), to_min: minute(i.end_ts, date), item: i }).collect(),
         }
     });
+    let day = |d: NaiveDate| Later { date: d.format("%Y-%m-%d").to_string(), weekday: weekday(d), days_away: (d - today).num_days() };
     Schedule {
         today: today.format("%Y-%m-%d").to_string(),
         from,
         now_min: here.hour() * 60 + here.minute(),
         days: days.collect(),
-        later: later.map(|d| Later { date: d.format("%Y-%m-%d").to_string(), weekday: weekday(d), days_away: (d - today).num_days() }),
+        next: next.map(day),
+        later: later.map(day),
     }
 }
 
@@ -586,6 +604,30 @@ mod tests {
         let s = build_schedule(&sources, false, now, tz, 30, 1);
         assert_eq!((s.days.len(), s.days[0].date.as_str(), s.days[0].items.len(), s.later.is_none()), (1, "2027-01-15", 1, true));
         assert_eq!(serde_json::to_value(&s).unwrap()["days"][0]["items"][0]["title"], "Far");
+    }
+
+    #[test]
+    fn the_week_opens_on_the_next_classes() {
+        let tz = chrono_tz::Europe::Helsinki;
+        let on = |month, day| tz.with_ymd_and_hms(2026, month, day, 18, 0, 0).unwrap().with_timezone(&Utc);
+        let sources = [source("1", true, "", vec![
+            timed("Last", "2026-12-16 08:15", "2026-12-16 10:00"),
+            Occurrence { cancelled: true, ..timed("Cancelled", "2027-01-04 08:00", "2027-01-04 10:00") },
+            timed("First", "2027-01-11 10:15", "2027-01-11 12:00"),
+        ])];
+        let opens = |now, count| {
+            let s = next_schedule(&sources, false, now, tz, count);
+            (s.from, s.next.map(|d| d.days_away), s.later.map(|d| d.days_away), s.days.len() as i64)
+        };
+        // Today's class is over, but it was today.
+        assert_eq!(opens(on(12, 16), 7), (0, Some(0), Some(26), 7));
+        assert_eq!(opens(on(12, 17), 7), (25, Some(25), None, 7));
+        assert_eq!(opens(on(12, 31), 1), (11, Some(11), None, 1));
+        // Days that are asked for stay, also without classes.
+        let s = build_schedule(&sources, false, on(12, 31), tz, 0, 7);
+        assert_eq!((s.from, s.next.unwrap().days_away, s.later.unwrap().days_away), (0, 11, 11));
+        let nothing = next_schedule(&[], false, on(12, 31), tz, 7);
+        assert!(nothing.from == 0 && nothing.next.is_none() && nothing.later.is_none());
     }
 
     #[test]

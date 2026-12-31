@@ -11,6 +11,7 @@ KCM.SimpleKCM {
 
     property string cfg_view
     property alias cfg_weekDays: weekDaysSpin.value
+    property alias cfg_weekNext: weekNextCheck.checked
     property string cfg_weekend
     property alias cfg_days: daysCombo.currentIndex
     property alias cfg_ctrlClick: ctrlClickCheck.checked
@@ -62,6 +63,12 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: i18n("Days to show, from today:")
             from: 1
             to: 7
+        }
+        QQC2.CheckBox {
+            id: weekNextCheck
+            visible: page.weekView
+            Kirigami.FormData.label: i18n("When they have no classes:")
+            text: i18n("Open on the next classes")
         }
         QQC2.ComboBox {
             visible: page.weekView
