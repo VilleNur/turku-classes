@@ -17,7 +17,7 @@ use std::io::{IsTerminal, Read};
 use std::path::Path;
 use std::process::ExitCode;
 use calendars::Calendar;
-use store::{Cache, Config, Paths};
+use store::{Cache, Config, Paths, Why};
 
 const HELP: &str = "\
 Turku Classes: your upcoming classes from your calendar links.
@@ -60,7 +60,7 @@ Added courses (besides the calendars):
   added                 List added courses
   remove <ID|NAME>      Remove an added course
 Added courses delete themselves after their last session. Linked courses are
-re-checked against the study guide twice a day.
+re-checked against the study guide every three hours.
 
 Options:
   --days <1-5>          How many teaching days to show (default: 2 in the terminal, 5 in JSON)
@@ -70,6 +70,7 @@ Options:
   --hidden              With agenda --json: the hidden classes too, marked as hidden
   --tz <ZONE>           Time zone such as Europe/Helsinki (default: settings, then system)
   --offline             Use the saved timetable; do not download
+  --opened              Download unless the saved timetable is about a minute old
   --notify <MINUTES>    With agenda: send a desktop notification this long before each class
   --notify-changes      With agenda: send a desktop notification when the timetable changed
   --at <SECONDS>        With hide, show, mark and unmark: the start of the class (start_ts in the JSON)
@@ -106,6 +107,7 @@ struct Opts {
     at: Option<i64>,
     tz: Option<String>,
     offline: bool,
+    opened: bool,
     notify: Option<i64>,
     notify_changes: bool,
     take: bool,
@@ -140,6 +142,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Opts, String> {
             "-V" | "--version" => o.cmd = "version".into(),
             "--json" => o.json = true,
             "--offline" => o.offline = true,
+            "--opened" => o.opened = true,
             "--hidden" => o.hidden = true,
             "--notify-changes" => o.notify_changes = true,
             "--take" => o.take = true,
@@ -220,20 +223,20 @@ fn run(o: &Opts) -> Result<(), String> {
         "help" => println!("{HELP}"),
         "version" => println!("todayclasses {}", env!("CARGO_PKG_VERSION")),
         "refresh" => {
-            let started = Utc::now().timestamp();
+            let now = Utc::now().timestamp();
             let cfg = Config::load(&p)?;
             if cfg.calendars.is_empty() {
                 return refresh_added(o, &p, &cfg);
             }
             let tz = store::pick_tz(o.tz.as_deref(), &cfg)?;
-            let caches = store::refresh(&p, &cfg, tz, true);
+            let caches = store::refresh(&p, &cfg, tz, Why::ByHand);
             let st = store::overall(&cfg, &caches);
-            refresh_links(&p, &cfg, started, tz, true);
+            refresh_links(&p, &cfg, now, tz, Why::ByHand);
             let added = added::load(&p);
-            let sessions = caches.iter().map(|c| c.occurrences.len()).sum::<usize>() + added.iter().map(|c| c.remaining(started)).sum::<usize>();
+            let sessions = caches.iter().map(|c| c.occurrences.len()).sum::<usize>() + added.iter().map(|c| c.remaining(now)).sum::<usize>();
             let course_error = course_problem(&added);
             if o.json {
-                println!("{}", json!({ "ok": st.last_error.is_none(), "status": st, "sessions": sessions, "course_error": course_error, "changes": changes::since(&p, started) }));
+                println!("{}", json!({ "ok": st.last_error.is_none(), "status": st, "sessions": sessions, "course_error": course_error }));
             } else if let Some(e) = st.last_error {
                 return Err(e);
             } else {
@@ -475,10 +478,11 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
     let tz = store::pick_tz(o.tz.as_deref(), &cfg)?;
     let now = o.now.unwrap_or_else(Utc::now);
     let online = !o.offline && o.now.is_none();
-    let caches = if online { store::refresh(p, &cfg, tz, false) } else { store::load_all(p, &cfg) };
+    let why = if o.opened { Why::Opened } else { Why::Time };
+    let caches = if online { store::refresh(p, &cfg, tz, why) } else { store::load_all(p, &cfg) };
     let status = store::overall(&cfg, &caches);
     let added_list = if online {
-        refresh_links(p, &cfg, now.timestamp(), tz, false);
+        refresh_links(p, &cfg, now.timestamp(), tz, why);
         added::prune(p, now.timestamp())
     } else {
         added::load(p)
@@ -876,27 +880,32 @@ fn refresh_added(o: &Opts, p: &Paths, cfg: &Config) -> Result<(), String> {
         return Err("nothing to refresh: pasted courses stay as they were pasted".into());
     }
     let now = Utc::now().timestamp();
-    refresh_links(p, cfg, now, store::pick_tz(o.tz.as_deref(), cfg)?, true);
+    refresh_links(p, cfg, now, store::pick_tz(o.tz.as_deref(), cfg)?, Why::ByHand);
     let courses = added::load(p);
     if let Some(e) = course_problem(&courses) {
         return Err(e);
     }
     let left: usize = courses.iter().map(|c| c.remaining(now)).sum();
-    if o.json { println!("{}", json!({ "ok": true, "sessions": left, "changes": changes::since(p, now) })) } else { println!("Courses checked: {} to come.", changes::count(left)) }
+    if o.json { println!("{}", json!({ "ok": true, "sessions": left })) } else { println!("Courses checked: {} to come.", changes::count(left)) }
     Ok(())
 }
 
-/// Re-reads linked courses from the study guide, at most twice a day each unless `force`d.
-fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz, force: bool) {
+/// Re-reads linked courses from the study guide, at most as often as `why` allows.
+fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz, why: Why) {
+    let every = |c: &added::AddedCourse| match why {
+        Why::ByHand => added::BY_HAND,
+        Why::Opened if c.check_error.is_none() => added::OPENED,
+        _ => added::LINK_RECHECK,
+    };
     let due: Vec<added::AddedCourse> = added::load(p)
         .into_iter()
-        .filter(|c| c.source == "link" && c.link.is_some() && now - c.checked >= if force { added::BY_HAND } else { added::LINK_RECHECK })
+        .filter(|c| c.source == "link" && c.link.is_some() && now - c.checked >= every(c))
         .collect();
     if due.is_empty() {
         return;
     }
     // Only one copy checks at a time; others carry on with the saved classes.
-    let Some(_guard) = store::lock(p, "links.lock", force) else { return };
+    let Some(_guard) = store::lock(p, "links.lock", why == Why::ByHand) else { return };
     let mut results = Vec::new();
     let began = std::time::Instant::now();
     for c in due {
@@ -927,7 +936,7 @@ fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz, force: bo
                 }
                 Ok(_) => c.check_error = Some("the study guide lists no classes now; keeping the saved ones".into()),
                 Err(e) => {
-                    // Network trouble: try again in an hour rather than twelve.
+                    // Network trouble: try again in an hour rather than three.
                     c.checked = now - added::LINK_RECHECK + 3600;
                     c.check_error = Some(e);
                 }

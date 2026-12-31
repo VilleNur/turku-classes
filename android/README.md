@@ -40,7 +40,7 @@ versions yourself.
 | `Details.kt` | The details of a class, with its mark and hiding, and the list of everything hidden |
 | `Colours.kt` | The calendars' colours, the same as in the Plasma widget |
 | `Widget.kt` | Home screen widget |
-| `Updates.kt` | Download every 30 minutes, redraw when a class starts or ends and at midnight |
+| `Updates.kt` | Download every 30 minutes (opening the app does it too), redraw when a class starts or ends and at midnight |
 | `Notices.kt`, `Reminders.kt` | Reminders before class (they wake a sleeping phone) and timetable changes |
 | `Alarms.kt` | Alarms at an exact time, or a little later if the phone doesn't allow them |
 

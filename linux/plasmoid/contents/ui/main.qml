@@ -265,10 +265,10 @@ PlasmoidItem {
         return a;
     }
 
-    function poll(offline) {
+    function poll(offline, opened) {
         running += 1;
         const from = weekFrom, hidden = showHidden;
-        exec.run(agendaArgs(offline), (code, out, err) => {
+        exec.run(agendaArgs(offline).concat(opened ? ["--opened"] : []), (code, out, err) => {
             running -= 1;
             if (hidden !== showHidden)
                 return;   // the button was pressed meanwhile, so another answer is coming
@@ -307,11 +307,13 @@ PlasmoidItem {
     // Something to say about a refresh that isn't in the timetable's own status.
     signal refreshProblem(string text)
 
+    // A middle-click on the icon, or the button on the desktop, where there is no pop-up whose opening does it.
     function refreshNow() {
         running += 1;
         exec.run(["refresh", "--json"], (code, out, err) => {
             running -= 1;
-            const problem = Tools.parse(code, out, err).error;
+            const r = Tools.parse(code, out, err);
+            const problem = r.error || r.data.course_error;
             if (problem)
                 refreshProblem(problem.charAt(0).toUpperCase() + problem.slice(1) + ".");
             poll(false);
@@ -357,13 +359,6 @@ PlasmoidItem {
             text: root.weekView ? i18n("Show the list") : i18n("Show the week")
             icon.name: root.weekView ? "view-calendar-list" : "view-calendar-week"
             onTriggered: root.switchView()
-        },
-        PlasmaCore.Action {
-            priority: root.inTray ? PlasmaCore.Action.HighPriority : PlasmaCore.Action.NormalPriority
-            enabled: !root.busy && !root.needsSetup
-            text: root.inTray && root.updatedAt ? i18n("Refresh timetable (updated %1)", root.updatedAt) : i18n("Refresh timetable")
-            icon.name: "view-refresh"
-            onTriggered: root.refreshNow()
         }
     ]
 
@@ -403,7 +398,9 @@ PlasmoidItem {
             root.weekAuto = true;
             root.showHidden = false;
         }
-        root.poll(true);
+        root.poll(true);   // at once what is saved
+        if (root.expanded)
+            root.poll(false, true);   // then what is new
     }
 
     // Whatever changes the program's files, such as another widget, the settings or a terminal,

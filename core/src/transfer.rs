@@ -380,7 +380,7 @@ mod tests {
             let mut cfg = Config::default();
             cfg.calendars = [("1", "Own", &own, true), ("2", "Partner", &partner, false)].map(|(id, name, url, mine)| Calendar { id: id.into(), name: name.into(), colour: String::new(), mine, url: url.clone() }).into();
             cfg.save(&p).unwrap();
-            let caches = store::refresh(&p, &cfg, chrono_tz::Europe::Helsinki, true);
+            let caches = store::refresh(&p, &cfg, chrono_tz::Europe::Helsinki, store::Why::ByHand);
             assert!(caches.iter().all(|c| c.occurrences.len() == 2));
             p
         };

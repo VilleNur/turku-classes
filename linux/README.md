@@ -34,7 +34,8 @@ link, cache and hidden-course list.
 
 ## Using it
 
-- **Left-click** the icon to open the timetable. **Middle-click** refreshes it.
+- **Left-click** the icon to open the timetable. Opening it also looks for changes, so there is no refresh button; the desktop widget
+  has one, as it is always open. **Middle-click** the icon to refresh without opening.
 - **The pin** at the top keeps the pop-up open while you use other windows.
 - **List or week:** a button at the top changes between the next classes and a week. In the tray, the arrow at the top left does it, and
   from a class or the list of everything hidden it goes back. Plasma shows that arrow only when some tray icons are hidden, and otherwise
@@ -102,7 +103,7 @@ Settings > Timetable > **Add course…** offers two ways. Every Turku Classes wi
   [University of Turku](https://opas.peppi.utu.fi) or [Åbo Akademi](https://studiehandboken.abo.fi) study guide
   and click *Find*. Choose the one you attend (code, dates, classes and teachers are shown),
   optionally give it a shorter name, then click *Add*. Unlike 1.20, linked courses are re-checked
-  against the study guide twice a day and when you press *Refresh*, so moved classes update by themselves. If a page has
+  against the study guide every three hours and when you open the timetable, so moved classes update by themselves. If a page has
   no class times but links to the same course at the other university, that link is followed.
   Search and list pages do not work; open the course itself.
 - **Paste timetable:** a course name and one class per line, e.g.
@@ -165,7 +166,8 @@ to see your day whenever a terminal opens.
   even after long breaks (up to 200 days ahead).
 - The popup shrinks for short lists and scrolls when taller than its limit.
   *As high as the classes need* lets it grow up to the screen height.
-- The calendars refresh every 15 minutes. A failed refresh is retried after
+- The calendars refresh every 15 minutes, and when you open the timetable if they are over a minute old. Courses added by link are
+  checked every three hours, and on opening if the last check is over 15 minutes old. A failed refresh is retried after
   one minute, and the timetable refreshes shortly after the laptop wakes.
   A failed download never discards the timetable you already have. If some entries of a
   calendar can't be read, the others are updated and an orange line says that something may be missing. A calendar that

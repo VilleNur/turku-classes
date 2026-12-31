@@ -133,7 +133,7 @@ internal fun dayColor(far: Boolean) = when {
 @Composable
 internal fun calendarColour(name: String): Color? = CalendarColours[name]?.let { (light, dark) -> if (isSystemInDarkTheme()) dark else light }
 
-internal suspend fun reload(ctx: Context, offline: Boolean = false) = Updates.redraw(ctx, Core.loadAgenda(ctx, offline))
+internal suspend fun reload(ctx: Context, offline: Boolean = false, opened: Boolean = false) = Updates.redraw(ctx, Core.loadAgenda(ctx, offline, opened))
 
 @Composable
 private fun App() {
@@ -187,19 +187,20 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     val go: (Int) -> Unit = { scope.launch { pager.animateScrollToPage(it) } }
     var version by remember { mutableIntStateOf(0) }
 
-    suspend fun load(offline: Boolean) {
-        reload(ctx, offline)
+    suspend fun load(offline: Boolean, opened: Boolean = false) {
+        reload(ctx, offline, opened)
         withHidden = if (showHidden) Core.loadWithHidden(ctx) else null
         version++   // the pages in view read theirs again
     }
-    // Saved timetable at once, then a download if it is due; re-read every 30 s while visible.
+    // Saved timetable at once, then a download if it is a minute old; re-read every 30 s while visible.
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner, showHidden) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             error = attempt { load(offline = true) }
+            error = attempt { load(offline = false, opened = true) }
             while (true) {
-                error = attempt { load(offline = false) }
                 delay(30_000)
+                error = attempt { load(offline = false) }
             }
         }
     }

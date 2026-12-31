@@ -92,7 +92,7 @@ PlasmaExtras.Representation {
                 elide: Text.ElideRight
             }
             PlasmaComponents3.Label {
-                // Never at the cost of the title. The refresh button tells it too.
+                // Never at the cost of the title.
                 visible: text !== "" && title.implicitWidth + implicitWidth + buttons.implicitWidth + row.spacing * 4 <= row.width
                 text: root.updatedAt ? i18n("Updated %1", root.updatedAt) : ""
                 color: Kirigami.Theme.disabledTextColor
@@ -119,12 +119,6 @@ PlasmaExtras.Representation {
                     icon.name: root.weekView ? "view-calendar-list" : "view-calendar-week"
                     text: root.weekView ? i18n("Show the list") : i18n("Show the week")
                     onClicked: root.switchView()
-                }
-                BarButton {
-                    icon.name: "view-refresh"
-                    enabled: !root.busy && !root.needsSetup
-                    text: root.updatedAt ? i18n("Refresh timetable (updated %1)", root.updatedAt) : i18n("Refresh timetable")
-                    onClicked: root.refreshNow()
                 }
                 BarButton {
                     icon.name: "configure"

@@ -27,6 +27,19 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const REFRESH_EVERY: i64 = 15 * 60;
 pub const RETRY_AFTER: i64 = 60;
+/// When the timetable is opened, it is downloaded if it is older than this.
+pub const REFRESH_OPENED: i64 = 60;
+
+/// What a refresh is for, and so how old a timetable may be.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Why {
+    /// By itself, in the background.
+    Time,
+    /// The timetable was opened.
+    Opened,
+    /// Asked for: always, and an empty calendar is believed at once.
+    ByHand,
+}
 /// A calendar that suddenly has no classes is believed after this long.
 const BELIEVE_EMPTY_AFTER: i64 = 24 * 3600;
 /// A hidden course without classes to come is forgotten after this long. Until then it stays hidden if its classes come back.
@@ -496,8 +509,13 @@ fn warning(lost: usize) -> Option<String> {
     }
 }
 
-pub fn is_due(cache: &Cache, now: i64) -> bool {
+pub fn is_due(cache: &Cache, now: i64, why: Why) -> bool {
     let st = &cache.status;
+    let every = match why {
+        Why::ByHand => return true,
+        Why::Opened => REFRESH_OPENED,
+        Why::Time => REFRESH_EVERY,
+    };
     let failed_last = match (st.last_attempt, st.last_success) {
         (Some(a), Some(s)) => a > s,
         (Some(_), None) => true,
@@ -506,7 +524,7 @@ pub fn is_due(cache: &Cache, now: i64) -> bool {
     match (failed_last, st.last_attempt, st.last_success) {
         // A server that answers without classes isn't asked more often than usual.
         (true, Some(a), _) => now - a >= if st.empty_since.is_some() { REFRESH_EVERY } else { RETRY_AFTER },
-        (false, _, Some(s)) => now - s >= REFRESH_EVERY || s > now,
+        (false, _, Some(s)) => now - s >= every || s > now,
         _ => true,
     }
 }
@@ -570,9 +588,10 @@ fn update(cache: &mut Cache, url: &str, tz: Tz, force: bool, hidden: &BTreeSet<S
 
 /// Downloads the calendars that are due (or all, with `force`). One that fails
 /// doesn't hold up the others. Returns them in the order of the settings.
-pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, force: bool) -> Vec<Cache> {
+pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, why: Why) -> Vec<Cache> {
     let now = Utc::now().timestamp();
-    let due = |list: &[Cache]| list.iter().any(|c| force || is_due(c, now));
+    let force = why == Why::ByHand;
+    let due = |list: &[Cache]| list.iter().any(|c| is_due(c, now, why));
     let caches = load_all(p, cfg);
     if !due(&caches) {
         return caches;
@@ -591,7 +610,7 @@ pub fn refresh(p: &Paths, cfg: &Config, tz: Tz, force: bool) -> Vec<Cache> {
             .calendars
             .iter()
             .zip(&mut caches)
-            .filter(|(_, cache)| force || is_due(cache, now))
+            .filter(|(_, cache)| is_due(cache, now, why))
             .map(|(c, cache)| {
                 let hidden = hidden.get(&c.id).unwrap_or(&none);
                 s.spawn(move || {
@@ -708,7 +727,7 @@ mod tests {
                 st.last_attempt = st.last_attempt.map(|t| t - 7200);
                 st.last_success = st.last_success.map(|t| t - 7201);
             });
-            let c = refresh(&p, &cfg, Tz::UTC, force).remove(0);
+            let c = refresh(&p, &cfg, Tz::UTC, if force { Why::ByHand } else { Why::Time }).remove(0);
             (c.occurrences.len(), c.status.last_error.is_some())
         };
         assert_eq!(get(empty, false), (0, false)); // nothing saved that could be lost
@@ -718,8 +737,13 @@ mod tests {
         assert_eq!(get(empty, false), (2, true));
         let st = load_all(&p, &cfg).remove(0);
         let a = st.status.last_attempt.unwrap();
-        assert!(!is_due(&st, a + 120) && is_due(&st, a + REFRESH_EVERY));
+        assert!(!is_due(&st, a + 120, Why::Time) && is_due(&st, a + REFRESH_EVERY, Why::Time));
+        assert!(!is_due(&st, a + 120, Why::Opened) && is_due(&st, a, Why::ByHand)); // opening doesn't hurry a server without classes
         assert_eq!(get(&good, false), (2, false)); // back again: the day starts over
+        let st = load_all(&p, &cfg).remove(0);
+        let s = st.status.last_success.unwrap();
+        assert!(!is_due(&st, s + REFRESH_OPENED - 1, Why::Opened) && is_due(&st, s + REFRESH_OPENED, Why::Opened));
+        assert!(!is_due(&st, s + REFRESH_OPENED, Why::Time));
         assert!(load_all(&p, &cfg)[0].status.empty_since.is_none());
         get(empty, false);
         edit(&|st| st.empty_since = st.empty_since.map(|t| t - BELIEVE_EMPTY_AFTER));
@@ -747,7 +771,7 @@ mod tests {
             let mut saved = Saved { calendars: load_all(&p, &cfg) };
             saved.calendars[0].hidden_gone.values_mut().for_each(|t| *t -= days * 86400);
             saved.save(&p).unwrap();
-            refresh(&p, &cfg, Tz::UTC, true);
+            refresh(&p, &cfg, Tz::UTC, Why::ByHand);
             load_hidden(&p)[&id].iter().cloned().collect::<Vec<_>>().join(" ")
         };
         let names = |list: &[&str]| list.iter().map(|t| t.to_string()).collect::<BTreeSet<_>>();
@@ -799,12 +823,12 @@ mod tests {
         cfg.save(&p).unwrap();
         let cfg = Config::load(&p).unwrap();
         let titles = |list: &[Cache]| list.iter().map(|c| c.occurrences.iter().map(|o| o.title.as_str()).collect::<String>()).collect::<Vec<_>>();
-        let all = refresh(&p, &cfg, Tz::UTC, true);
+        let all = refresh(&p, &cfg, Tz::UTC, Why::ByHand);
         assert_eq!((titles(&all), overall(&cfg, &all).last_error), (vec!["a".to_string(), "b".into()], None));
 
         // One fails: the other is updated, and the error says which.
         fs::remove_file(dir.join("b.ics")).unwrap();
-        let all = refresh(&p, &cfg, Tz::UTC, true);
+        let all = refresh(&p, &cfg, Tz::UTC, Why::ByHand);
         assert_eq!(titles(&all), ["a", "b"]);
         assert!(all[0].status.last_error.is_none());
         assert!(overall(&cfg, &all).last_error.unwrap().starts_with("local file 2: the calendar file was not found"));
@@ -839,7 +863,7 @@ mod tests {
         // What is shown, whether there is a warning, and the notices since the last time.
         let get = |events: &[(&str, &str, &str)]| {
             feed(&dir, "f", events);
-            let c = refresh(&p, &cfg, Tz::UTC, true).remove(0);
+            let c = refresh(&p, &cfg, Tz::UTC, Why::ByHand).remove(0);
             let news = changes::recent(&p, 0).into_iter().map(|c| c.summary).collect::<Vec<_>>().join("; ");
             changes::keep_only(&p, |_| false);
             assert!(c.status.last_error.is_none());
@@ -860,7 +884,7 @@ mod tests {
         // An end that can't be read stays as it was.
         let f = dir.join("f.ics");
         fs::write(&f, fs::read_to_string(&f).unwrap().replace("PT1H", "soon")).unwrap();
-        let c = refresh(&p, &cfg, Tz::UTC, true).remove(0);
+        let c = refresh(&p, &cfg, Tz::UTC, Why::ByHand).remove(0);
         let (start, end) = c.occurrences[0].bounds(Tz::UTC);
         assert_eq!((end - start, changes::recent(&p, 0).len()), (3600, 0));
         fs::remove_dir_all(&dir).unwrap();
@@ -877,10 +901,10 @@ mod tests {
             }).unwrap();
         }
         let before = Config::load(&p).unwrap();
-        refresh(&p, &before, Tz::UTC, true);
+        refresh(&p, &before, Tz::UTC, Why::ByHand);
         feed(&dir, "a", &[("1", "Old", "4"), ("2", "Both", "5")]);
         feed(&dir, "b", &[("1", "Other", "6")]);
-        refresh(&p, &before, Tz::UTC, true);
+        refresh(&p, &before, Tz::UTC, Why::ByHand);
         let changed = || changes::recent(&p, 0).into_iter().map(|c| c.calendar + &c.course).collect::<Vec<_>>().join(" ");
         assert_eq!(changed(), "1Both 1Old 2Other");
         let file = || fs::read_to_string(dir.join("calendar.json")).unwrap();
@@ -895,7 +919,7 @@ mod tests {
 
         // A download that began with the old settings saves nothing of the old link.
         feed(&dir, "a", &[("1", "Old", "7")]);
-        refresh(&p, &before, Tz::UTC, true);
+        refresh(&p, &before, Tz::UTC, Why::ByHand);
         assert_eq!((file().contains("Old"), file().contains("New"), changed().contains("Old")), (false, true, false));
 
         // Removed, and the last one too.

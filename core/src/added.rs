@@ -1,6 +1,6 @@
 //! Courses added by hand: pasted timetables and study-guide course links.
 //! Stored in ~/.local/share/todayclasses/added.json. A course deletes itself
-//! after its final session; linked courses re-check the study guide twice a day.
+//! after its final session; linked courses re-check the study guide every three hours.
 
 use crate::ics::{self, Occurrence, Span};
 use crate::store::{self, Paths};
@@ -10,7 +10,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
-pub const LINK_RECHECK: i64 = 12 * 3600;
+pub const LINK_RECHECK: i64 = 3 * 3600;
+/// Sooner when the timetable is opened, unless the last check failed.
+pub const OPENED: i64 = 15 * 60;
 /// By hand it can be sooner, but pressing Refresh many times in a row doesn't load the study guide each time.
 pub const BY_HAND: i64 = 60;
 const MAX_LINES: usize = 1000;

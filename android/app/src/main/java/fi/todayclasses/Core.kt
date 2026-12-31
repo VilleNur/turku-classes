@@ -133,9 +133,9 @@ object Core {
     private suspend fun quick(ctx: Context, vararg args: String) = withContext(NonCancellable) { run(ctx, *args, offline = true) {} }
     private suspend fun change(ctx: Context, vararg args: String, stdin: String = "") = run(ctx, *args, stdin = stdin) {}
 
-    /** [offline] only reads the saved timetable; otherwise it is downloaded when older than 15 minutes. */
-    suspend fun loadAgenda(ctx: Context, offline: Boolean): Agenda {
-        val a = if (offline) run(ctx, "agenda", "--offline", offline = true, read = ::agendaOf) else run(ctx, "agenda", read = ::agendaOf)
+    /** [offline] only reads the saved timetable; otherwise it is downloaded when older than 15 minutes, or than one when the app was just [opened]. */
+    suspend fun loadAgenda(ctx: Context, offline: Boolean, opened: Boolean = false): Agenda {
+        val a = if (offline) run(ctx, "agenda", "--offline", offline = true, read = ::agendaOf) else run(ctx, "agenda", *(if (opened) arrayOf("--opened") else emptyArray()), read = ::agendaOf)
         agenda.value = a
         return a
     }
