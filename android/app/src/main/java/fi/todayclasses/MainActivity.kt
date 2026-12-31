@@ -427,11 +427,20 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
                     if (several) Text("Notifications are only for what is marked as My classes. Everything else is shown in lighter text.", Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     if (calendars.size < agenda!!.maxCalendars) FilledTonalButton({ dialog = "calendar" }, Modifier.padding(top = 4.dp), enabled = !busy) { Text("Add calendar") }
                 }
-                Section("Add course")
+                Section("Courses")
+                Text("Add a course:", style = MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ dialog = "course" }) { Text("Course link") }
                     FilledTonalButton({ dialog = "paste" }) { Text("Paste timetable") }
                 }
+                if (agenda?.courses.isNullOrEmpty()) Text("No upcoming courses yet.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (agenda?.hidden?.isNotEmpty() == true) FilledTonalButton(openHidden, Modifier.padding(bottom = 4.dp)) { Text("See everything hidden") }
+            }
+            val (separate, fromCalendars) = agenda?.courses.orEmpty().partition { it.addedId != null }
+            items(fromCalendars, key = { it.calendar + "|" + it.title }) { courseRow(it) }
+            if (separate.isNotEmpty() && agenda?.several == true) item { CalendarRow(agenda!!.added, true) { dialog = "calendar added" } }
+            items(separate, key = { it.calendar + "|" + it.title }) { courseRow(it) }
+            item {
                 NoticeSettings(agenda)
                 WeekSettings()
                 Section("Home screen widget")
@@ -450,15 +459,6 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
                     }, enabled = !busy) { Text("Copy code") }
                     FilledTonalButton({ dialog = "code" }, enabled = !busy) { Text("Paste code") }
                 }
-                Section("Courses")
-                if (agenda?.courses.isNullOrEmpty()) Text("No upcoming courses yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (agenda?.hidden?.isNotEmpty() == true) FilledTonalButton(openHidden, Modifier.padding(bottom = 4.dp)) { Text("See everything hidden") }
-            }
-            val (separate, fromCalendars) = agenda?.courses.orEmpty().partition { it.addedId != null }
-            items(fromCalendars, key = { it.calendar + "|" + it.title }) { courseRow(it) }
-            if (separate.isNotEmpty() && agenda?.several == true) item { CalendarRow(agenda!!.added, true) { dialog = "calendar added" } }
-            items(separate, key = { it.calendar + "|" + it.title }) { courseRow(it) }
-            item {
                 Section("About")
                 val version = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
                 Text("Turku Classes $version. An unofficial app, not made or checked by the universities.", color = MaterialTheme.colorScheme.onSurfaceVariant)
