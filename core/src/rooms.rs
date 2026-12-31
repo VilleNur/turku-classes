@@ -1,7 +1,7 @@
 //! Short room names, for where a full one doesn't fit.
 
 /// The short form of a room, which the schools write first. University of Turku: "AGO sh250,
-/// Agora seminaarihuone 250". Turku AMK: "EDU_K1022 - Uuden energian laboratorio - EduCity".
+/// Agora seminaarihuone 250", in its calendars also "QUA XVII - Quantum luentosali XVII - Quantum". Turku AMK: "EDU_K1022 - Uuden energian laboratorio - EduCity".
 /// Of several rooms the first and the number of others: "MED C202 +1".
 pub fn short(room: &str) -> String {
     let rooms: Vec<String> = room.split(';').map(one).filter(|r| !r.is_empty()).collect();
@@ -17,6 +17,11 @@ fn one(room: &str) -> String {
     let room = room.split(" | ").next().unwrap_or("").trim();
     if let Some((code, _)) = room.split_once(" - ")
         && digit(code) && !code.contains(char::is_whitespace) {
+            return code.to_string();
+        }
+    // A building's letters, the name and the building. Not "Main building - room 12".
+    if let [code, _, _, ..] = room.split(" - ").collect::<Vec<_>>()[..]
+        && code.chars().count() <= 14 && code.split(' ').next().is_some_and(|w| w.len() >= 2 && w.chars().all(|c| c.is_ascii_uppercase())) {
             return code.to_string();
         }
     match room.split_once(',') {
@@ -43,6 +48,8 @@ mod tests {
             ("MED C202, Ryhmäopetustila AR1 C202; MED C208, Ryhmäopetustila AR2 C208", "MED C202 +1"),
             ("Etäopetus | Online", "Etäopetus"),
             ("Etäopetus, https://example.zoom.us/j/123", "Etäopetus"),
+            ("QUA XVII - Quantum luentosali XVII - Quantum", "QUA XVII"),
+            ("PUB A - Publicum luentosali A - Publicum", "PUB A"),
             // Turku AMK.
             ("EDU_K1022 - Uuden energian laboratorio - EduCity", "EDU_K1022"),
             ("ICT_C1039_Sigma - SIGMA - ICT-City", "ICT_C1039_Sigma"),
@@ -52,6 +59,7 @@ mod tests {
             ("Kaskenlinna", "Kaskenlinna"),
             ("Agora, room 250", "Agora, room 250"),
             ("Main building - room 12", "Main building - room 12"),
+            ("Main building - room 12 - Turku", "Main building - room 12 - Turku"),
             ("The Teacher Training School in Turku, Classroom A1051", "The Teacher Training School in Turku, Classroom A1051"),
             ("", ""),
             (" ; ", ""),

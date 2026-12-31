@@ -1,9 +1,9 @@
 //! Next Class — an OpenDeck key/dial showing your current or next class,
 //! with a live countdown, from the Turku Classes timetable (`todayclasses`).
 //!
-//! Key: press to step through the following classes, hold to go back to the
-//! next one and refresh. Dial: turn through upcoming classes, press/tap for the
-//! next one again, hold/long-touch as on the key.
+//! Key: press for the whole day of that class, hold for the next day that has
+//! classes; both can be changed. Dial: turn through upcoming classes, press/tap
+//! for the next one again, hold/long-touch to refresh too.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -77,7 +77,12 @@ struct Instance {
     context: Value,
     controller: String,
     settings: Value,
+    /// Which of the upcoming classes is shown, 0 being the next one.
     index: usize,
+    /// A key shows the other view than its first one: the day instead of the class, or the class instead of the day.
+    other: bool,
+    /// The day that holding the key went on to.
+    day: Option<String>,
     last_input: Instant,
     /// When the key or dial was pressed; a turn while pressed clears it.
     press_at: Option<Instant>,
@@ -89,6 +94,24 @@ struct Instance {
 impl Instance {
     fn fi(&self) -> bool {
         self.settings["lang"].as_str() == Some("fi")
+    }
+
+    fn is_dial(&self) -> bool {
+        self.controller == "Encoder"
+    }
+
+    /// Whether the key shows a whole day, unless holding it has already chosen one.
+    fn shows_day(&self) -> bool {
+        !self.is_dial() && (self.settings["first"] == "day") != self.other
+    }
+
+    fn at_first(&self) -> bool {
+        self.index == 0 && !self.other && self.day.is_none()
+    }
+
+    /// Back to the first view.
+    fn home(&mut self) {
+        (self.index, self.other, self.day) = (0, false, None);
     }
 }
 
@@ -107,6 +130,8 @@ struct App {
     woke_at: Option<Instant>,
     /// Keys and dials that asked for a refresh and wait for its result.
     waiting: Vec<Value>,
+    /// Settings pages that asked for one, and get the new status.
+    menus: Vec<Value>,
 }
 
 fn key(ctx: &Value) -> String {
@@ -370,8 +395,13 @@ enum Phase {
 /// From this many minutes before a class the top line counts down to it.
 const COUNTDOWN_MINS: i64 = 90;
 
+/// How many seconds before a class it starts "soon".
+fn lead(s: &Value) -> i64 {
+    seconds(s, "lead", 15) as i64 * 60
+}
+
 /// (status line, phase, progress 0–100 while ongoing)
-fn status(c: &Class, now: i64, fi: bool) -> (String, Phase, f64) {
+fn status(c: &Class, now: i64, fi: bool, lead: i64) -> (String, Phase, f64) {
     if c.start_ts <= now && now < c.end_ts {
         let left = (c.end_ts - now + 59) / 60;
         let progress = (now - c.start_ts) as f64 * 100.0 / (c.end_ts - c.start_ts).max(1) as f64;
@@ -383,7 +413,7 @@ fn status(c: &Class, now: i64, fi: bool) -> (String, Phase, f64) {
         return (tr(fi, "Starting", "Alkaa").into(), Phase::Soon, 0.0);
     }
     if mins <= COUNTDOWN_MINS {
-        let phase = if mins <= 15 { Phase::Soon } else { Phase::Later };
+        let phase = if c.start_ts - now <= lead { Phase::Soon } else { Phase::Later };
         let text = if fi { format!("{} päästä", duration_text(mins)) } else { format!("in {}", duration_text(mins)) };
         return (text, phase, 0.0);
     }
@@ -430,7 +460,7 @@ fn seconds(s:&Value,k:&str,d:u64)->u64{
 fn reminder(c:&Class,s:&Value,now:i64)->Option<&'static str>{
     if s["classColors"]==false || now>=c.end_ts{return None}
     if now>=c.start_ts{return Some("ongoing")}
-    if c.start_ts-now<=seconds(s,"lead",15) as i64*60{return Some("soon")}
+    if c.start_ts-now<=lead(s){return Some("soon")}
     let day=|t|day_number(t,TimeZone::system());
     match day(c.start_ts)?-day(now)?{0=>Some("today"),1=>Some("tomorrow"),_=>None}
 }
@@ -460,8 +490,8 @@ enum Times {
 }
 
 /// The top line, and whether it says when the class starts.
-fn header(c: &Class, now: i64, fi: bool, times: Times) -> (String, bool, Phase, f64) {
-    let (text, phase, progress) = status(c, now, fi);
+fn header(c: &Class, now: i64, fi: bool, times: Times, lead: i64) -> (String, bool, Phase, f64) {
+    let (text, phase, progress) = status(c, now, fi, lead);
     let both = format!("{} {}", day_text(c, fi), times_short(c));
     let (line, has_start) = match times {
         _ if minutes_to(c, now) <= COUNTDOWN_MINS => (text, false),
@@ -485,7 +515,7 @@ fn text_width(s: &str) -> f64 {
     let em = |c: char| match c {
         ' ' | '.' | ',' | ':' | ';' | '!' | '·' | '\'' | '’' | 'i' | 'j' | 'l' => 0.31,
         '-' | '(' | ')' | 'J' => 0.35,
-        't' | 'r' | 'f' | 'I' | '/' => 0.46,
+        't' | 'r' | 'f' | 'I' | '/' | '_' => 0.46,
         's' | 'š' | 'z' | 'ž' | 'c' | '–' | '"' | '?' => 0.53,
         '0'..='9' | 'a' | 'ä' | 'å' | 'e' | 'é' | 'v' | 'x' | 'y' | 'E' | 'F' | 'L' | 'S' | 'Š' | 'T' | 'Z' | 'Ž' | '+' => 0.6,
         'A' | 'Å' | 'Ä' | 'B' | 'C' | 'K' | 'P' | 'R' | 'V' | 'X' | 'Y' => 0.7,
@@ -622,13 +652,18 @@ fn name_lines(name: &str, height: f64) -> (Vec<String>, f64) {
         return best;
     }
     let (room, size) = (ROOM / 14.0, 14.0);
-    let mut lines = fill(&words, room);
-    if lines.len() > 3 {
-        let last = if lines[2].ends_with('-') { lines[2].trim_end_matches('-').to_string() } else { format!("{} {}", lines[2], lines[3]) };
-        lines.truncate(2);
+    (cut(fill(&words, room), 3, room), size)
+}
+
+/// At most `most` lines of at most `room`; what doesn't fit ends in "…".
+fn cut(mut lines: Vec<String>, most: usize, room: f64) -> Vec<String> {
+    if lines.len() > most {
+        let last = &lines[most - 1];
+        let last = if last.ends_with('-') { last.trim_end_matches('-').to_string() } else { format!("{last} {}", lines[most]) };
+        lines.truncate(most - 1);
         lines.push(shorten(&last, room));
     }
-    (lines.iter().map(|l| if text_width(l) > room { shorten(l, room) } else { l.clone() }).collect(), size)
+    lines.iter().map(|l| if text_width(l) > room { shorten(l, room) } else { l.clone() }).collect()
 }
 
 /// A small clock whose hands show the class's start time.
@@ -644,33 +679,57 @@ fn clock_svg(hhmm: &str, color: &str) -> String {
 
 // ---------- rendering ----------
 
-/// A red "!" in the bottom left corner, for a timetable that couldn't be updated. It goes
+/// A red "!" around `x` and `y`, for a timetable that couldn't be updated. It goes
 /// before the last `</svg>`: the empty screen has the logo's own one inside.
-fn stale_badge(mut svg: String) -> String {
+fn stale_badge(mut svg: String, (x, y): (f64, f64)) -> String {
     if let Some(i) = svg.rfind("</svg>") {
-        svg.insert_str(i, r##"<g font-family="Noto Sans, Cantarell, sans-serif" font-weight="700"><circle cx="16" cy="121" r="9" fill="#ef4444"/><text x="16" y="126" font-size="14" text-anchor="middle" fill="white">!</text></g>"##);
+        svg.insert_str(i, &format!(r##"<g font-family="Noto Sans, Cantarell, sans-serif" font-weight="700"><circle cx="{x}" cy="{y}" r="9" fill="#ef4444"/><text x="{x}" y="{}" font-size="14" text-anchor="middle" fill="white">!</text></g>"##, y + 5.0));
     }
     svg
 }
+
+/// Where the red "!" fits: at the bottom, or on the top line when the rows go down to the bottom.
+fn badge_place(app: &App, inst: &Instance) -> (f64, f64) {
+    match screen(app, inst) {
+        Screen::Class(..) if inst.settings["large"] == "name" => BOTTOM_LEFT,
+        Screen::Empty => BOTTOM_LEFT,
+        _ => TOP_LEFT,
+    }
+}
+const BOTTOM_LEFT: (f64, f64) = (16.0, 121.0);
+const TOP_LEFT: (f64, f64) = (18.0, 17.0);
+
 enum Screen<'a> {
     /// Nothing to show (no link, no classes, loading, Turku Classes missing):
     /// just a small dimmed icon. The reason is in the property inspector.
     Empty,
+    /// One class, its place among the upcoming ones and how many there are.
     Class(&'a Class, usize, usize),
+    /// What is left of one day; never empty.
+    Day(Vec<&'a Class>),
+}
+
+impl<'a> Screen<'a> {
+    /// The class that gives the colour.
+    fn leading(&self) -> Option<&'a Class> {
+        match self {
+            Screen::Empty => None,
+            Screen::Class(c, ..) => Some(c),
+            Screen::Day(day) => day.first().copied(),
+        }
+    }
 }
 
 fn screen<'a>(app: &'a App, inst: &Instance) -> Screen<'a> {
-    let Some(a) = &app.agenda else { return Screen::Empty };
-    if !a.has_source {
-        return Screen::Empty;
+    let upcoming = app.upcoming();
+    let Some(next) = upcoming.first() else { return Screen::Empty };
+    let chosen = inst.day.as_ref().filter(|d| upcoming.iter().any(|c| c.date == **d));
+    if let Some(date) = chosen.or(inst.shows_day().then_some(&next.date)) {
+        return Screen::Day(upcoming.iter().filter(|c| c.date == *date).copied().collect());
     }
-    let now = now_ts();
-    let upcoming: Vec<&Class> = a.classes.iter().filter(|c| c.end_ts > now).take(MAX_ITEMS).collect();
-    if upcoming.is_empty() {
-        return Screen::Empty;
-    }
-    let i = inst.index.min(upcoming.len() - 1);
-    Screen::Class(upcoming[i], i, upcoming.len())
+    let n = upcoming.len().min(MAX_ITEMS);
+    let i = inst.index.min(n - 1);
+    Screen::Class(upcoming[i], i, n)
 }
 
 /// The Turku Classes logo (the orange), a little dimmed, for the empty state.
@@ -682,17 +741,139 @@ fn idle_icon(x: f64, y: f64, size: f64) -> String {
     inner.replacen(r#"width="64" height="64""#, &format!(r#"width="{size}" height="{size}""#), 1)
 }
 
+fn text(x: f64, y: f64, size: f64, weight: u32, anchor: &str, color: &str, s: &str) -> String {
+    format!(r#"<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" text-anchor="{anchor}" fill="{color}">{}</text>"#, xml_escape(s))
+}
+
+/// The top line, with room for the red "!" when the timetable is old.
+fn top_line(line: &str, color: &str, stale: bool) -> String {
+    let mark = if stale { 24.0 } else { 0.0 };
+    let (line, size) = one_line(line, ROOM - mark, 19.0, if stale { 12.0 } else { 13.0 });
+    format!(r#"<rect width="144" height="30" fill="{color}" opacity="0.18"/>"#) + &text(72.0 + mark / 2.0, 15.0 + size * 0.36, size, 700, "middle", color, &line)
+}
+
+/// During a class the colour and the bar say "now" too, so a long line can leave it out.
+fn without_now(line: String, room: f64) -> String {
+    match line.split_once(" · ") {
+        Some((_, left)) if text_width(&line) * 14.0 > room => left.to_string(),
+        _ => line,
+    }
+}
+
+/// A name as at most two small lines, and their font size.
+fn small_name(name: &str) -> (Vec<String>, f64) {
+    let start: String = name.chars().take(120).collect();
+    let size = (ROOM / text_width(&start).max(0.1)).min(16.0);
+    if size >= 14.0 {
+        return (vec![start], size);
+    }
+    (cut(fill(&start.split_whitespace().collect::<Vec<_>>(), ROOM / 14.0), 2, ROOM / 14.0), 14.0)
+}
+
+/// The time and the room large, and the course name small below them.
+fn time_and_room(time: &str, room: &str, name: &str) -> String {
+    let (lines, small) = small_name(name);
+    let two = lines.len() > 1 && !room.is_empty();
+    let (time, size) = one_line(time, ROOM, if two { 34.0 } else { 40.0 }, 14.0);
+    let mut body = text(72.0, if two { 51.0 } else { 56.0 } + size * 0.36, size, 700, "middle", "#ffffff", &time);
+    if room.is_empty() {
+        // The name has the space of the room too.
+        let (top, bottom) = (76.0, 134.0);
+        let (lines, size) = name_lines(name, bottom - top);
+        let tall = size * (0.92 + LEADING * (lines.len() - 1) as f64);
+        let first = top + (bottom - top - tall) / 2.0 + size * 0.72;
+        for (k, l) in lines.iter().enumerate() {
+            body += &text(72.0, first + k as f64 * size * LEADING, size, 600, "middle", "#cfd8dc", l);
+        }
+        return body;
+    }
+    let (room, size) = one_line(room, ROOM, if two { 22.0 } else { 24.0 }, 14.0);
+    body += &text(72.0, if two { 88.0 } else { 99.0 }, size, 700, "middle", "#eceff1", &room);
+    for (k, l) in lines.iter().enumerate() {
+        body += &text(72.0, if two { 108.0 + 16.0 * k as f64 } else { 125.0 }, small, 600, "middle", "#b0bec5", l);
+    }
+    body
+}
+
+/// One class of a day: when, where, what, and the colour if it is going on now.
+struct Row {
+    start: String,
+    room: String,
+    name: String,
+    now: Option<String>,
+}
+
+/// A day with two or more classes. Two have space for their names too.
+fn day_rows(rows: &[Row]) -> String {
+    let (left, right) = (12.0, 133.0);
+    let line = |y: f64, size: f64, r: &Row, what: &str| {
+        let (what, small) = one_line(what, right - left - text_width(&r.start) * size - 6.0, size - 2.0, 12.0);
+        let color = |usual| r.now.as_deref().unwrap_or(usual);
+        text(left, y, size, 700, "start", color("#ffffff"), &r.start) + &text(right, y, small, 600, "end", color("#cfd8dc"), &what)
+    };
+    if rows.len() == 2 {
+        let both = rows.iter().zip([55.0, 105.0]).map(|(r, y)| {
+            let (name, size) = one_line(&r.name, right - left, 15.0, 13.0);
+            line(y, 16.5, r, &r.room) + &text(left, y + 20.0, size, 600, "start", "#b0bec5", &name)
+        });
+        return both.collect();
+    }
+    // Six or more would be too small: the last line says how many there are besides.
+    let shown = if rows.len() > 5 { 4 } else { rows.len() };
+    let (step, size) = match rows.len() {
+        3 => (32.0, 16.5),
+        4 => (26.0, 16.5),
+        _ => (20.5, 15.0),
+    };
+    let lines = if shown < rows.len() { 5 } else { shown };
+    let y = |k: usize| 85.0 + step * (k as f64 - (lines - 1) as f64 / 2.0) + size * 0.36;
+    let mut body: String = rows[..shown].iter().enumerate().map(|(k, r)| line(y(k), size, r, if r.room.is_empty() { &r.name } else { &r.room })).collect();
+    if shown < rows.len() {
+        body += &text(72.0, y(shown), 14.0, 600, "middle", "#90a4ae", &format!("+{}", rows.len() - shown));
+    }
+    body
+}
+
+fn progress_bar(progress: f64, color: &str) -> String {
+    format!(r##"<rect x="0" y="139" width="144" height="5" fill="#263238"/><rect x="0" y="139" width="{:.1}" height="5" fill="{color}"/>"##, progress * 1.44)
+}
+
 fn render_key(app: &App, inst: &Instance) -> String {
     let fi = inst.fi();
     let mut body = String::new();
-    let t = |x: f64, y: f64, size: f64, weight: u32, color: &str, s: &str| {
-        format!(
-            r#"<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" text-anchor="middle" fill="{color}">{}</text>"#,
-            xml_escape(s)
-        )
-    };
+    let t = |x: f64, y: f64, size: f64, weight: u32, color: &str, s: &str| text(x, y, size, weight, "middle", color, s);
     match screen(app, inst) {
         Screen::Empty => body += &idle_icon(44.0, 44.0, 56.0),
+        Screen::Day(day) => {
+            let (s, now) = (&inst.settings, now_ts());
+            let c = day[0];
+            let color = |c: &Class| day_color(c, s).unwrap_or(phase_color(status(c, now, fi, lead(s)).1)).to_string();
+            body += &top_line(&format!("{} · {}", day_text(c, fi), day.len()), &color(c), app.stale());
+            body += &match day[..] {
+                // There is space for more of the name.
+                [_] => time_and_room(&times_short(c), &shown_room(c, s), &trim_name(&c.title, if s["name"] == "full" { "full" } else { "nocode" })),
+                _ => day_rows(&day.iter().map(|c| Row {
+                    start: c.start.clone(),
+                    room: shown_room(c, s),
+                    name: shown_name(c, app.agenda.as_ref().map_or(&[], |a| &a.classes), s),
+                    now: (c.start_ts <= now).then(|| color(c)),
+                }).collect::<Vec<_>>()),
+            };
+        }
+        Screen::Class(c, i, n) if inst.settings["large"] != "name" => {
+            let s = &inst.settings;
+            let (line, _, phase, progress) = header(c, now_ts(), fi, Times::Below, lead(s));
+            let color = day_color(c, s).unwrap_or(phase_color(phase));
+            let number = if i > 0 { format!(" · {}/{n}", i + 1) } else { String::new() };
+            let space = ROOM - if app.stale() { 24.0 } else { 0.0 } - text_width(&number) * 14.0;
+            body += &top_line(&(without_now(line, space) + &number), color, app.stale());
+            // Once it has begun, the end is what matters.
+            let time = if phase == Phase::Ongoing { times_short(c) } else { c.start.clone() };
+            body += &time_and_room(&time, &shown_room(c, s), &shown_name(c, app.agenda.as_ref().map_or(&[], |a| &a.classes), s));
+            if phase == Phase::Ongoing {
+                body += &progress_bar(progress, color);
+            }
+        }
         Screen::Class(c, i, n) => {
             let s = &inst.settings;
             let times = times_short(c);
@@ -703,16 +884,9 @@ fn render_key(app: &App, inst: &Instance) -> String {
                 Some("top") => Times::Start,
                 _ => Times::Line,
             };
-            let (line, has_start, phase, progress) = header(c, now_ts(), fi, place);
+            let (line, has_start, phase, progress) = header(c, now_ts(), fi, place, lead(s));
             let color = day_color(c, s).unwrap_or(phase_color(phase));
-            // During a class the colour and the bar say "now" too, so a long line can leave it out.
-            let line = match line.split_once(" · ") {
-                Some((_, left)) if text_width(&line) * 14.0 > ROOM => left.to_string(),
-                _ => line,
-            };
-            let (line, size) = one_line(&line, ROOM, 19.0, 13.0);
-            body += &format!(r#"<rect width="144" height="30" fill="{color}" opacity="0.18"/>"#);
-            body += &t(72.0, 15.0 + size * 0.36, size, 700, color, &line);
+            body += &top_line(&without_now(line, ROOM), color, false);
 
             // The rows under the name. What is already on the key is left out.
             let mut rows: Vec<&str> = Vec::new();
@@ -738,9 +912,9 @@ fn render_key(app: &App, inst: &Instance) -> String {
             }
             for (k, row) in rows.iter().enumerate() {
                 // The number of the class shares the first row.
-                let taken = if k == 0 && i > 0 { text_width(&number) * 14.0 + 7.0 } else { 0.0 };
+                let taken = if k == 0 && i > 0 { text_width(&number) * 14.0 + 11.0 } else { 0.0 };
                 if taken > 0.0 {
-                    body += &format!(r##"<text x="138" y="{}" font-size="14" font-weight="600" text-anchor="end" fill="#90a4ae">{number}</text>"##, row_y(k));
+                    body += &text(134.0, row_y(k), 14.0, 600, "end", "#90a4ae", &number);
                 }
                 // The red "!" is left of the last one.
                 let badge = if stale && k == rows.len() - 1 { 22.0 } else { 0.0 };
@@ -748,10 +922,7 @@ fn render_key(app: &App, inst: &Instance) -> String {
                 body += &t(72.0 + (badge - taken) / 2.0, row_y(k), size, 600, if *row == times { "#cfd8dc" } else { "#eceff1" }, &text);
             }
             if phase == Phase::Ongoing {
-                body += &format!(
-                    r##"<rect x="0" y="139" width="144" height="5" fill="#263238"/><rect x="0" y="139" width="{:.1}" height="5" fill="{color}"/>"##,
-                    progress * 1.44
-                );
+                body += &progress_bar(progress, color);
             }
         }
     }
@@ -763,7 +934,8 @@ fn render_key(app: &App, inst: &Instance) -> String {
 fn render_strip(app: &App, inst: &Instance) -> Value {
     let fi = inst.fi();
     match screen(app, inst) {
-        Screen::Empty => json!({
+        // A dial never shows a day.
+        Screen::Empty | Screen::Day(_) => json!({
             "icon": svg_data_uri(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">{}</svg>"#, idle_icon(0.0, 0.0, 72.0))),
             "title": {"value": ""},
             "value": {"value": ""},
@@ -774,7 +946,7 @@ fn render_strip(app: &App, inst: &Instance) -> Value {
         Screen::Class(c, i, n) => {
             // The strip has a line of its own for the times.
             let place = if inst.settings["time"] == "top" { Times::Start } else { Times::Below };
-            let (line, has_start, phase, progress) = header(c, now_ts(), fi, place);
+            let (line, has_start, phase, progress) = header(c, now_ts(), fi, place, lead(&inst.settings));
             let color = day_color(c,&inst.settings).unwrap_or(phase_color(phase));
             let room = shown_room(c, &inst.settings);
             let times = times_short(c);
@@ -796,9 +968,9 @@ fn render_strip(app: &App, inst: &Instance) -> Value {
 impl App {
     fn render(&mut self, ctx: &str) {
         let Some(inst) = self.instances.get(ctx) else { return };
-        if inst.controller == "Encoder" {
+        if inst.is_dial() {
             let mut fb = render_strip(self, inst);
-            if let Screen::Class(c,_,_)=screen(self,inst) && let Some(color)=day_color(c,&inst.settings){fb["value"]["color"]=json!(color);}
+            if let Some(c)=screen(self,inst).leading() && let Some(color)=day_color(c,&inst.settings){fb["value"]["color"]=json!(color);}
             if self.stale(){fb["title"]=json!({"value":"Stale timetable","color":"#ff735a"});}
             let sig = fb.to_string();
             if sig != inst.last_render {
@@ -807,7 +979,7 @@ impl App {
             }
         } else {
             let mut svg = render_key(self, inst);
-            if let Screen::Class(c,_,_)=screen(self,inst) && let Some(color)=day_color(c,&inst.settings){
+            if let Some(c)=screen(self,inst).leading() && let Some(color)=day_color(c,&inst.settings){
                 let pulse=pulses(c,&inst.settings,now_ts());
                 let style=inst.settings["style"].as_str().unwrap_or("border");
                 if style=="border"{svg=deck_sdk::frame(svg,color);}
@@ -817,7 +989,7 @@ impl App {
                 }
             }
             if self.stale(){
-                svg=stale_badge(svg);
+                svg=stale_badge(svg,badge_place(self,inst));
             }
             if svg != inst.last_render {
                 self.deck.set_image(&inst.context, &svg_data_uri(&svg));
@@ -865,36 +1037,88 @@ impl App {
         }
     }
 
-    fn upcoming_count(&self) -> usize {
+    /// The classes that aren't over yet, or none without a calendar link or added courses.
+    fn upcoming(&self) -> Vec<&Class> {
         let now = now_ts();
-        self.agenda.as_ref().map(|a| a.classes.iter().filter(|c| c.end_ts > now).take(MAX_ITEMS).count()).unwrap_or(0)
+        self.agenda.iter().filter(|a| a.has_source).flat_map(|a| &a.classes).filter(|c| c.end_ts > now).collect()
     }
 
-    fn step(&mut self, ctx: &str, delta: i64, wrap_around: bool) {
+    fn upcoming_count(&self) -> usize {
+        self.upcoming().len().min(MAX_ITEMS)
+    }
+
+    /// The dial is turned.
+    fn turn(&mut self, ctx: &str, delta: i64) {
         let n = self.upcoming_count();
         if let Some(inst) = self.instances.get_mut(ctx) {
             if n > 0 {
-                let i = inst.index as i64 + delta;
-                inst.index = if wrap_around { i.rem_euclid(n as i64) as usize } else { i.clamp(0, n as i64 - 1) as usize };
+                inst.index = (inst.index as i64 + delta).clamp(0, n as i64 - 1) as usize;
             }
             inst.last_input = Instant::now();
         }
         self.render(ctx);
     }
 
-    /// A long press, as chosen in the settings: back to the next class ("next"),
-    /// download the timetable ("refresh"), or else both.
+    /// A short press of a key, as chosen in the settings: between the class and its day
+    /// ("switch", the usual), through the following classes ("classes"), or "none".
+    fn press(&mut self, ctx: &str) {
+        let n = self.upcoming_count();
+        let Some(inst) = self.instances.get_mut(ctx) else { return };
+        let through = match inst.settings["press"].as_str() {
+            Some("none") => return,
+            other => other == Some("classes"),
+        };
+        if inst.day.is_some() {
+            inst.home();
+        } else if !through {
+            inst.other = !inst.other;
+        } else if inst.shows_day() {
+            inst.other = true; // from the day, which is the first view, to its first class
+        } else if inst.index + 1 < n {
+            inst.index += 1;
+        } else {
+            inst.home();
+        }
+        inst.last_input = Instant::now();
+        self.render(ctx);
+    }
+
+    /// A long press, as chosen in the settings.
     fn hold(&mut self, ctx: &str) {
         let Some(inst) = self.instances.get_mut(ctx) else { return };
+        let (first, refresh) = if inst.is_dial() {
+            // Back to the next class ("next"), download the timetable ("refresh"), or else both.
+            let what = inst.settings["hold"].as_str();
+            (what != Some("refresh"), what != Some("next"))
+        } else {
+            match inst.settings["keyHold"].as_str() {
+                Some("none") => return,
+                Some("first") => (true, false),
+                Some("refresh") => (false, true),
+                _ => return self.next_day(ctx),
+            }
+        };
         let context = inst.context.clone();
-        let what = inst.settings["hold"].as_str().unwrap_or("both").to_string();
-        if what != "refresh" {
-            inst.index = 0;
+        if first {
+            inst.home();
             self.render(ctx);
         }
-        if what != "next" {
+        if refresh {
             self.refresh_for(context);
         }
+    }
+
+    /// Show the next day that has classes after the one shown, and the first view after the last.
+    fn next_day(&mut self, ctx: &str) {
+        let Some(inst) = self.instances.get(ctx) else { return };
+        let shown = screen(self, inst).leading().map(|c| c.date.clone());
+        // Dates such as "2027-01-15" are in order as text too.
+        let next = self.upcoming().iter().map(|c| c.date.clone()).filter(|d| Some(d) > shown.as_ref()).min();
+        let inst = self.instances.get_mut(ctx).unwrap();
+        inst.home();
+        inst.day = next;
+        inst.last_input = Instant::now();
+        self.render(ctx);
     }
 
     /// Refresh for a key or dial, which gets a tick or a warning when it's done.
@@ -920,6 +1144,9 @@ impl App {
         if refreshed {
             for context in std::mem::take(&mut self.waiting) {
                 if self.failed() { self.deck.show_alert(&context) } else { self.deck.show_ok(&context) }
+            }
+            for context in std::mem::take(&mut self.menus) {
+                self.pi_status(&context);
             }
         }
     }
@@ -970,6 +1197,8 @@ impl App {
                         controller: ev.controller().to_string(),
                         settings: ev.settings(),
                         index: 0,
+                        other: false,
+                        day: None,
                         last_input: Instant::now(),
                         press_at: None,
                         held: false,
@@ -1007,15 +1236,15 @@ impl App {
                 }
                 let held = press.is_some_and(|t| t.elapsed() >= LONG_PRESS);
                 let context = inst.context.clone();
-                let at_first = inst.index == 0;
+                let at_first = inst.at_first();
                 if held {
                     self.hold(&ctx);
                 } else if ev.event() == "dialUp" && at_first {
                     self.refresh_for(context);
                 } else if ev.event() == "keyUp" {
-                    self.step(&ctx, 1, true);
+                    self.press(&ctx);
                 } else {
-                    self.instances.get_mut(&ctx).unwrap().index = 0;
+                    self.instances.get_mut(&ctx).unwrap().home();
                     self.render(&ctx);
                 }
             }
@@ -1024,13 +1253,13 @@ impl App {
                 if ticks != 0 && let Some(inst) = self.instances.get_mut(&ctx) {
                     inst.press_at = None;
                 }
-                self.step(&ctx, ticks, false);
+                self.turn(&ctx, ticks);
             }
             "touchTap" => {
                 if ev["payload"]["hold"].as_bool().unwrap_or(false) {
                     self.hold(&ctx);
                 } else if let Some(inst) = self.instances.get_mut(&ctx) {
-                    inst.index = 0;
+                    inst.home();
                     self.render(&ctx);
                 }
             }
@@ -1040,6 +1269,7 @@ impl App {
                 if p["request"].as_str() == Some("status") {
                     self.pi_status(&ev.context());
                 } else if p["refresh"].as_bool() == Some(true) {
+                    self.menus.push(ev.context());
                     self.request(true);
                 }
             }
@@ -1055,8 +1285,8 @@ impl App {
 
     /// True while any key is pulsing, so the main loop redraws every second instead of every 10 s.
     fn pulsing(&self) -> bool {
-        self.instances.values().any(|inst| inst.controller != "Encoder"
-            && matches!(screen(self, inst), Screen::Class(c,_,_) if pulses(c,&inst.settings,now_ts()) && day_color(c,&inst.settings).is_some()))
+        self.instances.values().any(|inst| !inst.is_dial()
+            && screen(self, inst).leading().is_some_and(|c| pulses(c,&inst.settings,now_ts()) && day_color(c,&inst.settings).is_some()))
     }
 
     fn tick(&mut self) {
@@ -1074,8 +1304,8 @@ impl App {
         }
         for inst in self.instances.values_mut() {
             let idle=seconds(&inst.settings,"returnAfter",IDLE_RETURN.as_secs());
-            if inst.index != 0 && idle>0 && inst.last_input.elapsed().as_secs()>=idle {
-                inst.index = 0;
+            if !inst.at_first() && idle>0 && inst.last_input.elapsed().as_secs()>=idle {
+                inst.home();
             }
         }
         self.render_all();
@@ -1121,7 +1351,7 @@ fn main() {
         std::thread::spawn(move || worker(job_rx, tx));
     }
 
-    let mut app = App { deck, jobs: job_tx, instances: HashMap::new(), agenda: None, error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+    let mut app = App { deck, jobs: job_tx, instances: HashMap::new(), agenda: None, error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new(), menus: Vec::new() };
     let mut last_tick = Instant::now();
     let mut last_pulse = Instant::now();
     loop {
@@ -1178,7 +1408,7 @@ mod tests {
 
         // Widths of Noto Sans Bold, from the font itself.
         let real = [("il", 0.305), ("t", 0.434), ("n", 0.657), ("e", 0.59), ("M", 0.94), ("W", 0.967), ("Ä", 0.69), ("ö", 0.62), ("…", 0.845), ("0", 0.572),
-            ("m", 0.982), ("w", 0.857), ("k", 0.62), ("g", 0.633), ("u", 0.657), ("s", 0.497), ("r", 0.454), ("f", 0.387), ("G", 0.724), ("K", 0.664), ("N", 0.813), ("OQÖ", 0.795), ("U", 0.764), ("H", 0.765), ("D", 0.74), ("S", 0.551), ("&", 0.748), ("%", 0.902)];
+            ("m", 0.982), ("w", 0.857), ("k", 0.62), ("g", 0.633), ("u", 0.657), ("s", 0.497), ("r", 0.454), ("f", 0.387), ("G", 0.724), ("K", 0.664), ("N", 0.813), ("OQÖ", 0.795), ("U", 0.764), ("H", 0.765), ("D", 0.74), ("S", 0.551), ("&", 0.748), ("%", 0.902), ("_", 0.411)];
         for (chars, width) in real {
             chars.chars().for_each(|c| assert!(text_width(&c.to_string()) >= width, "{c} is wider than assumed"));
         }
@@ -1227,10 +1457,10 @@ mod tests {
         for (time, far) in [("line", false), ("line", true), ("below", true), ("top", false)] {
             for room in ["short", "hidden"] {
                 for before in [5 * 86400, 1800, -600] {
-                    let settings = json!({"time": time, "room": room});
+                    let settings = json!({"large": "name", "time": time, "room": room});
                     let c = Class { far, room: "Agora XX".into(), start_ts: now_ts() + before, end_ts: now_ts() + before + 6300, ..c.clone() };
                     let (deck, _sent) = Deck::unconnected();
-                    let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes: vec![c], last_error: None }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+                    let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes: vec![c], last_error: None }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new(), menus: Vec::new() };
                     app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": settings}}));
                     assert_eq!(render_key(&app, &app.instances["k"]).matches("10:15").count(), 1, "{settings}, {before}");
                     assert_eq!(render_strip(&app, &app.instances["k"]).to_string().matches("10:15").count(), 1, "strip, {settings}, {before}");
@@ -1243,7 +1473,7 @@ mod tests {
     fn the_top_line_is_short() {
         let top = |label: &str, far: bool, end: &str, fi: bool, times: Times| {
             let c = Class { date: "2027-01-15".into(), day_label: label.into(), far, end: end.into(), ..class(1_000_000, 1_006_300) };
-            header(&c, 0, fi, times).0
+            header(&c, 0, fi, times, 900).0
         };
         let (en, fi) = (false, true);
         assert_eq!(top("Friday", false, "12:00", en, Times::Line), "Fri 10:15–12");
@@ -1279,12 +1509,22 @@ mod tests {
 
     #[test]
     fn holding_goes_back_and_refreshes() {
-        for (setting, index, refreshes) in [(json!({}), 0, 1), (json!({"hold": "both"}), 0, 1), (json!({"hold": "next"}), 0, 0), (json!({"hold": "refresh"}), 2, 1)] {
-            for (controller, down, up) in [("Keypad", "keyDown", "keyUp"), ("Encoder", "dialDown", "dialUp"), ("Encoder", "", "touchTap")] {
+        let dial = [("Encoder", "dialDown", "dialUp"), ("Encoder", "", "touchTap")];
+        let key = [("Keypad", "keyDown", "keyUp")];
+        for (on, setting, index, refreshes) in [
+            (&dial[..], json!({}), 0, 1),
+            (&dial, json!({"hold": "both"}), 0, 1),
+            (&dial, json!({"hold": "next"}), 0, 0),
+            (&dial, json!({"hold": "refresh"}), 2, 1),
+            (&key, json!({"keyHold": "first"}), 0, 0),
+            (&key, json!({"keyHold": "refresh"}), 2, 1),
+            (&key, json!({"keyHold": "none"}), 2, 0),
+        ] {
+            for &(controller, down, up) in on {
                 let (deck, _sent) = Deck::unconnected();
                 let (jobs, asked) = mpsc::channel();
                 let classes = (1..5).map(|i| class(now_ts() + i * 86400, now_ts() + i * 86400 + 3600)).collect();
-                let mut app = App { deck, jobs, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: None }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+                let mut app = App { deck, jobs, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: None }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new(), menus: Vec::new() };
                 let send = |app: &mut App, event: &str| app.handle_deck(json!({"event": event, "context": "k", "payload": {"controller": controller, "settings": setting, "hold": true}}));
                 send(&mut app, "willAppear");
                 app.instances.get_mut("k").unwrap().index = 2;
@@ -1298,14 +1538,83 @@ mod tests {
         }
     }
 
+    /// What a key shows: a class as its start, or a day as its date and the number of its classes.
+    fn shows(app: &App) -> String {
+        match screen(app, &app.instances["k"]) {
+            Screen::Empty => "nothing".into(),
+            Screen::Class(c, i, _) => format!("{i} {}", c.start),
+            Screen::Day(day) => format!("{} {}", day[0].date, day.len()),
+        }
+    }
+
+    #[test]
+    fn a_press_and_a_hold_show_the_days() {
+        let at = |day: i64, start: &str, date: &str| Class { start: start.into(), date: date.into(), ..class(now_ts() + day * 86400 + if start == "10:15" { 60 } else { 7200 }, now_ts() + day * 86400 + 9000) };
+        let classes = vec![at(1, "10:15", "2027-01-31"), at(1, "14:15", "2027-01-31"), at(4, "10:15", "2027-02-03")];
+        for (settings, does, want) in [
+            // Between the class and its day; holding goes on from what is shown, and after the last day back.
+            (json!({}), "pppp", "0 10:15,2027-01-31 2,0 10:15,2027-01-31 2,0 10:15"),
+            (json!({}), "hhhpp", "0 10:15,2027-02-03 1,0 10:15,2027-02-03 1,0 10:15,2027-01-31 2"),
+            (json!({}), "ph", "0 10:15,2027-01-31 2,2027-02-03 1"),
+            (json!({"first": "day"}), "pph", "2027-01-31 2,0 10:15,2027-01-31 2,2027-02-03 1"),
+            (json!({"press": "classes"}), "pppph", "0 10:15,1 14:15,2 10:15,0 10:15,1 14:15,2027-02-03 1"),
+            (json!({"press": "classes", "first": "day"}), "pppph", "2027-01-31 2,0 10:15,1 14:15,2 10:15,2027-01-31 2,2027-02-03 1"),
+            (json!({"press": "none", "keyHold": "none"}), "ph", "0 10:15,0 10:15,0 10:15"),
+            (json!({"keyHold": "first"}), "ph", "0 10:15,2027-01-31 2,0 10:15"),
+            // The choices of a dial, or of older versions, mean nothing here.
+            (json!({"hold": "refresh", "keyHold": "both"}), "h", "0 10:15,2027-02-03 1"),
+        ] {
+            let (deck, _sent) = Deck::unconnected();
+            let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes: classes.clone(), last_error: None }), error: None, reads: 0, last_fetch: None, last_source: Some(source_signature()), woke_at: None, waiting: Vec::new(), menus: Vec::new() };
+            app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": settings}}));
+            let mut seen = vec![shows(&app)];
+            for c in does.chars() {
+                if c == 'h' { app.hold("k") } else { app.press("k") }
+                seen.push(shows(&app));
+            }
+            assert_eq!(seen.join(","), want, "{settings}, {does}");
+            // It goes back by itself, and also when the day it shows is over.
+            app.instances.get_mut("k").unwrap().last_input = Instant::now().checked_sub(IDLE_RETURN).unwrap();
+            app.tick();
+            assert_eq!(shows(&app), seen[0]);
+            app.instances.get_mut("k").unwrap().day = Some("2027-01-01".into());
+            assert_eq!(shows(&app), seen[0]);
+            app.agenda = None;
+            app.press("k");
+            app.hold("k");
+            assert_eq!(shows(&app), "nothing");
+        }
+    }
+
+    #[test]
+    fn the_menu_hears_when_a_refresh_is_done() {
+        let (deck, sent) = Deck::unconnected();
+        let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: None, error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new(), menus: Vec::new() };
+        let answers = || sent.try_iter().filter(|m| format!("{m:?}").contains("sendToPropertyInspector")).count();
+        app.handle_deck(json!({"event": "sendToPlugin", "context": "k", "payload": {"refresh": true}}));
+        app.receive(Ok(Agenda::default()), false);
+        assert_eq!(answers(), 0, "an ordinary read is no answer");
+        app.receive(Err("offline".into()), true);
+        app.receive(Ok(Agenda::default()), true);
+        assert_eq!(answers(), 1);
+    }
+
+    #[test]
+    fn soon_is_what_the_settings_say() {
+        let c = class(10_000, 13_000);
+        for (lead, soon) in [(900, false), (1800, true)] {
+            assert!((status(&c, 10_000 - 1500, false, lead).1 == Phase::Soon) == soon);
+        }
+    }
+
     #[test]
     fn a_hold_counts_before_letting_go() {
-        for (down, up) in [("keyDown", "keyUp"), ("dialDown", "dialUp")] {
+        for (controller, down, up, refreshes) in [("Keypad", "keyDown", "keyUp", 0), ("Encoder", "dialDown", "dialUp", 1)] {
             let (deck, _sent) = Deck::unconnected();
             let (jobs, asked) = mpsc::channel();
             let classes = (1..5).map(|i| class(now_ts() + i * 86400, now_ts() + i * 86400 + 3600)).collect();
-            let mut app = App { deck, jobs, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: None }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
-            let send = |app: &mut App, event: &str| app.handle_deck(json!({"event": event, "context": "k", "payload": {"settings": {}}}));
+            let mut app = App { deck, jobs, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: None }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new(), menus: Vec::new() };
+            let send = |app: &mut App, event: &str| app.handle_deck(json!({"event": event, "context": "k", "payload": {"controller": controller, "settings": {"press": "classes", "keyHold": "first"}}}));
             send(&mut app, "willAppear");
             app.instances.get_mut("k").unwrap().index = 2;
             assert_eq!(app.until_hold(), None);
@@ -1315,7 +1624,7 @@ mod tests {
             assert!(app.until_hold().unwrap() <= LONG_PRESS);
             app.instances.get_mut("k").unwrap().press_at = Instant::now().checked_sub(LONG_PRESS);
             app.check_holds();
-            assert_eq!((app.instances["k"].index, asked.try_iter().count()), (0, 1), "while pressed");
+            assert_eq!((app.instances["k"].index, asked.try_iter().count()), (0, refreshes), "while pressed");
             app.check_holds();
             send(&mut app, up);
             assert_eq!((app.instances["k"].index, asked.try_iter().count()), (0, 0), "letting go does nothing more");
@@ -1330,8 +1639,8 @@ mod tests {
     fn a_refresh_is_answered_when_it_is_done() {
         for (last_error, answer) in [(None, "showOk"), (Some("offline".to_string()), "showAlert")] {
             let (deck, sent) = Deck::unconnected();
-            let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: None, error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
-            app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": {}}}));
+            let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: None, error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new(), menus: Vec::new() };
+            app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": {"keyHold": "refresh"}}}));
             let answers = || sent.try_iter().map(|m| format!("{m:?}")).filter(|m| m.contains("showOk") || m.contains("showAlert")).collect::<Vec<_>>();
             app.hold("k");
             assert!(answers().is_empty());
@@ -1346,12 +1655,73 @@ mod tests {
         }
     }
 
+    /// No text goes over the edge, the red mark or another text.
+    fn check(svg: &str, mark: Option<(f64, f64)>, what: &str) {
+        let attr = |tag: &str, k: &str| -> f64 { tag.split_once(&format!(" {k}=\"")).unwrap().1.split('"').next().unwrap().parse().unwrap() };
+        // Left, right, top and bottom of each text.
+        let mut boxes: Vec<_> = svg
+            .split("<text")
+            .skip(1)
+            .map(|t| {
+                let (tag, rest) = t.split_once('>').unwrap();
+                let (x, y, size) = (attr(tag, "x"), attr(tag, "y"), attr(tag, "font-size"));
+                let text = rest.split('<').next().unwrap();
+                let width = size * text_width(text);
+                let left = if tag.contains("\"end\"") { x - width } else if tag.contains("\"start\"") { x } else { x - width / 2.0 };
+                assert!(size >= 12.0, "{text} is too small, {what}");
+                (left, left + width, y - size * 0.72, y, text)
+            })
+            .collect();
+        assert!(boxes.len() > 1 && boxes[0].3 <= 30.0 && boxes[1..].iter().all(|b| b.2 >= 30.0), "{boxes:?}, {what}");
+        if let Some((x, y)) = mark {
+            boxes.push((x - 9.0, x + 9.0, y - 9.0, y + 9.0, "the red mark"));
+        }
+        for (i, a) in boxes.iter().enumerate() {
+            assert!(a.0 >= 5.9 && a.1 <= 138.1 && a.3 <= 134.0, "{a:?} is outside, {what}");
+            for b in &boxes[i + 1..] {
+                assert!(a.1 <= b.0 || b.1 <= a.0 || a.3 <= b.2 || b.3 <= a.2, "{a:?} is on {b:?}, {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn usual_rooms_are_whole_in_a_day() {
+        for n in 2..5 {
+            for room in ["ICT_C2036", "AGO sh250", "AUR-C104", "QUA XVII", "EDU_K1022"] {
+                let rows: Vec<Row> = (0..n).map(|_| Row { start: "10:15".into(), room: room.into(), name: "Kemia".into(), now: None }).collect();
+                assert_eq!(day_rows(&rows).matches(&format!(">{room}<")).count(), n, "{room}, {n} classes");
+            }
+        }
+    }
+
+    #[test]
+    fn days_are_drawn_inside_the_key() {
+        for (room, name) in [("Educarium, Edu 2 (EDU2)", "Yhteiskuntatieteellinen tutkimusmenetelmä, luento"), ("AUR-C104", "Kemia"), ("", "Tutkimusmenetelmät")] {
+            for (n, stale, fi, begins) in (1..9).flat_map(|n| [false, true].into_iter().flat_map(move |s| [false, true].into_iter().flat_map(move |f| [-600, 600, 86400].map(|b| (n, s, f, b))))) {
+                let (deck, _sent) = Deck::unconnected();
+                let classes = (0..n).map(|i| { let start = now_ts() + begins + i * 60; Class { title: name.into(), room: room.into(), location: room.into(), date: "2027-01-31".into(), day_label: if begins == 86400 { "Wednesday" } else { "Tomorrow" }.into(), far: begins == 86400, ..class(start, start + 3600) } }).collect();
+                let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: stale.then(|| "offline".into()) }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new(), menus: Vec::new() };
+                for first in ["day", "class"] {
+                    app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": {"first": first, "lang": if fi { "fi" } else { "en" }}}}));
+                    let svg = render_key(&app, &app.instances["k"]);
+                    check(&svg, stale.then_some(TOP_LEFT), &format!("{n} times {name}, {first}, {begins}, {fi}"));
+                    if first == "day" && n > 5 {
+                        assert!(svg.contains(&format!(">+{}<", n - 4)));
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn long_names_are_drawn_inside_the_key() {
-        let attr = |tag: &str, k: &str| -> f64 { tag.split_once(&format!(" {k}=\"")).unwrap().1.split('"').next().unwrap().parse().unwrap() };
         for name in ["Yhteiskuntatieteellinen tutkimusmenetelmä", "Software Engineering Project Management", "Tutkimusmenetelmät", "Kemia"] {
             for (index, stale, settings) in [0, 1, 11].into_iter().flat_map(|i| [false, true].map(|f| (i, f))).flat_map(|(i, f)| {
-                [json!({}), json!({"name": "full"}), json!({"time": "below"}), json!({"time": "below", "room": "full"}), json!({"time": "top"}), json!({"room": "hidden"}), json!({"time": "below", "room": "hidden"})].map(|m| (i, f, m))
+                [
+                    json!({"large": "name"}), json!({"large": "name", "name": "full"}), json!({"large": "name", "time": "below"}), json!({"large": "name", "time": "below", "room": "full"}),
+                    json!({"large": "name", "time": "top"}), json!({"large": "name", "room": "hidden"}), json!({"large": "name", "time": "below", "room": "hidden"}),
+                    json!({}), json!({"room": "full", "lang": "fi"}), json!({"room": "hidden"}), json!({"name": "full"}),
+                ].map(|m| (i, f, m))
             }) {
                 let (deck, _sent) = Deck::unconnected();
                 let named = |start| Class { title: name.into(), room: "Educarium, Edu 2 (EDU2)".into(), ..class(start, start + 3600) };
@@ -1366,33 +1736,12 @@ mod tests {
                     last_source: None,
                     woke_at: None,
                     waiting: Vec::new(),
+            menus: Vec::new(),
                 };
                 app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": settings}}));
                 app.instances.get_mut("k").unwrap().index = index;
                 let svg = render_key(&app, &app.instances["k"]);
-                // Everything below the top line: left, right, top and bottom of each text.
-                let mut boxes: Vec<_> = svg
-                    .split("<text")
-                    .skip(2)
-                    .map(|t| {
-                        let (tag, rest) = t.split_once('>').unwrap();
-                        let (x, y, size) = (attr(tag, "x"), attr(tag, "y"), attr(tag, "font-size"));
-                        let text = rest.split('<').next().unwrap();
-                        let width = size * text_width(text);
-                        let left = if tag.contains("\"end\"") { x - width } else { x - width / 2.0 };
-                        (left, left + width, y - size * 0.72, y, text)
-                    })
-                    .collect();
-                assert!(boxes.len() > index.min(1), "{settings}");
-                if stale {
-                    boxes.push((7.0, 25.0, 112.0, 130.0, "the red mark"));
-                }
-                for (i, a) in boxes.iter().enumerate() {
-                    assert!(a.0 >= 5.9 && a.1 <= 139.1 && a.2 >= 30.0, "{a:?} is outside, {settings}");
-                    for b in &boxes[i + 1..] {
-                        assert!(a.1 <= b.0 || b.1 <= a.0 || a.3 <= b.2 || b.3 <= a.2, "{a:?} is on {b:?}, {settings}");
-                    }
-                }
+                check(&svg, stale.then(|| badge_place(&app, &app.instances["k"])), &format!("{settings}, {index}"));
             }
         }
     }
@@ -1415,6 +1764,7 @@ mod tests {
             last_source: Some(source_signature()),
             woke_at: None,
             waiting: Vec::new(),
+            menus: Vec::new(),
         };
         let reads = || asked.try_iter().map(|j| matches!(j, Job::Fetch { .. })).collect::<Vec<_>>();
         app.tick();
@@ -1469,6 +1819,7 @@ mod tests {
             last_source: None,
             woke_at: None,
             waiting: Vec::new(),
+            menus: Vec::new(),
         };
         let mut send = |event: &str, ticks: i64| {
             app.handle_deck(json!({"event": event, "context": "d", "payload": {"controller": "Encoder", "settings": {}, "ticks": ticks}}));
@@ -1488,10 +1839,6 @@ mod tests {
             send("dialRotate", 0);
             assert_eq!(send("dialUp", 0), (0, refreshes));
         }
-        // A key goes on to the next class, whether or not its press was seen.
-        assert_eq!(send("keyUp", 0), (1, 0));
-        send("keyDown", 0);
-        assert_eq!(send("keyUp", 0), (2, 0));
     }
 
     #[test]
@@ -1509,7 +1856,7 @@ mod tests {
     #[test]
     fn stale_badge_is_outside_the_logo() {
         let logo = idle_icon(44.0, 44.0, 56.0);
-        let svg = stale_badge(format!("<svg><g>{logo}</g></svg>"));
+        let svg = stale_badge(format!("<svg><g>{logo}</g></svg>"), BOTTOM_LEFT);
         assert!(svg.find("#ef4444").unwrap() > svg.find("</svg>").unwrap());
         assert!(svg.ends_with("!</text></g></svg>"));
     }
@@ -1583,7 +1930,7 @@ mod tests {
     fn every_read_is_waited_for() {
         let (deck, _sent) = Deck::unconnected();
         let (jobs, asked) = mpsc::channel();
-        let mut app = App { deck, jobs, instances: HashMap::new(), agenda: None, error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new() };
+        let mut app = App { deck, jobs, instances: HashMap::new(), agenda: None, error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new(), menus: Vec::new() };
         app.handle_deck(json!({"event": "systemDidWakeUp"}));
         app.request(true);
         app.woke_at = None;
@@ -1613,13 +1960,13 @@ mod tests {
     #[test]
     fn countdown_wording() {
         let c = class(10_000, 10_000 + 90 * 60);
-        assert_eq!(status(&c, 10_000 - 25 * 60, false).0, "in 25 min");
-        assert_eq!(status(&c, 10_000 - 25 * 60, true).0, "25 min päästä");
-        assert!(status(&c, 10_000 - 10 * 60, false).1 == Phase::Soon);
-        let (line, phase, p) = status(&c, 10_000 + 45 * 60, false);
+        assert_eq!(status(&c, 10_000 - 25 * 60, false, 900).0, "in 25 min");
+        assert_eq!(status(&c, 10_000 - 25 * 60, true, 900).0, "25 min päästä");
+        assert!(status(&c, 10_000 - 10 * 60, false, 900).1 == Phase::Soon);
+        let (line, phase, p) = status(&c, 10_000 + 45 * 60, false, 900);
         assert_eq!(line, "Now · 45 min left");
         assert!(phase == Phase::Ongoing && (p - 50.0).abs() < 0.1);
-        assert_eq!(status(&c, 10_000 - 5 * 3600, false).0, "Today 10:15");
+        assert_eq!(status(&c, 10_000 - 5 * 3600, false, 900).0, "Today 10:15");
     }
 
     #[test]

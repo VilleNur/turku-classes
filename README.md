@@ -100,9 +100,9 @@ A Stream Deck is a small keyboard with a picture on each key. [OpenDeck](https:/
 software for using one on Linux, and **Next Class** is a plugin for it: a key that shows your next class, its start and
 its room.
 
-![Three keys, each with a class, its start and its room](docs/key.png)
+![Three keys: the next class with its time and room, its whole day, and the next day that has classes](docs/key.png)
 
-Press the key to see the classes after it, and hold it to go back to the next one. Shortly before a class it counts down,
+Press the key to see that whole day, and hold it for the next day that has classes. Shortly before a class it counts down,
 and during the class it shows how much is left. It also works on the dials of a Stream Deck +.
 
 It is optional and gets the timetable from the Linux version, so install that first. In the folder that has `turku-classes`:

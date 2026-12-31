@@ -4,7 +4,7 @@
 [OpenDeck](https://github.com/nekename/OpenDeck), free software for using a Stream Deck on Linux. Without a Stream Deck you
 don't need any of this.
 
-![Three keys, each with a class, its start and its room](../docs/key.png)
+![Three keys: the next class with its time and room, its whole day, and the next day that has classes](../docs/key.png)
 
 ## Install
 
@@ -27,21 +27,26 @@ It reads the same timetable as the Turku Classes widget by running `todayclasses
 as *My classes*. Hidden and added courses carry over, and the timetable still refreshes itself every 15 minutes. The calendar link is set in Turku Classes. When there is nothing to show (no link, no upcoming classes, or
 Turku Classes not installed), the key shows only the logo (the orange). Its settings say why.
 
-- **Top line:** *in 25 min*, then *Now · 45 min left* (only *1 h 10 min left* when it is long) with a progress bar during the class, and the day and time for later ones: *Today 10:15–12*, *Thu 10:15–12* or, from a week ahead, *Fri 15.1. 10:15*. The end is left out when the text would be too small. Its default colours are amber for today, blue for tomorrow, coral when the class starts soon (15 minutes, unless you choose otherwise), mint during the class and light blue for later days.
-- **Below that:** the course and room, and the time while the top line counts down. The text is as large as fits, in up to three lines, with long words broken at a syllable; what still doesn't fit ends in "…". The strip also shows a clock with hands set to the start time.
-- **Red "!" in the bottom left corner (on the strip *Stale timetable*):** the timetable couldn't be updated, so it may be old. It is tried again every minute. After the computer wakes up the plugin gives the network a few seconds, and shows the mark only if updating still fails after two minutes, or at once if you refresh by hand or the Turku Classes program is missing.
-- **Key:** press for the following classes (2/4, 3/4 …), hold to go back to the next one and refresh. Holding works after 0.6 s, before you let go. When the refresh is done, OpenDeck shows a tick, or a warning if it failed.
-- **Dial:** turn through upcoming classes, press or tap to go back to the next one (press again to refresh), hold or long-touch as on the key. It returns to the next class after 20 s. If you turn it while it is pressed, only the turn counts.
+- **First view:** the next class, with its start and room large and the course name small. The top line has the day, *Mon 11.1.* from a week ahead, and counts down when the class is near: *in 25 min*, then *Now · 45 min left* with a progress bar.
+- **Press the key:** the whole day of that class, or what is left of it, with the number of classes on the top line. With one or two classes there is space for the names too, and with six or more the last line counts the rest. Press again to go back.
+- **Hold the key:** the next day that has classes, and the one after that if you hold again, up to five such days. Holding works after 0.6 s, before you let go. The first view comes back after 20 s.
+- **Colours:** amber for today, blue for tomorrow, coral when the class starts soon (15 minutes, unless you choose otherwise), mint during the class and light blue for later days.
+- **The text** is as large as fits, with long words broken at a syllable; what still doesn't fit ends in "…". The strip of a dial also shows a clock with hands set to the start time.
+- **Red "!" in a corner on the left (on the strip *Stale timetable*):** the timetable couldn't be updated, so it may be old. It is tried again every minute. After the computer wakes up the plugin gives the network a few seconds, and shows the mark only if updating still fails after two minutes, or at once if you refresh by hand or the Turku Classes program is missing.
+- **Dial:** turn through upcoming classes, press or tap to go back to the next one (press again to refresh), hold or long-touch to do both at once. When a refresh is done, OpenDeck shows a tick, or a warning if it failed. It returns to the next class after 20 s. If you turn it while it is pressed, only the turn counts.
 - Cancelled and all-day items are skipped. There are English and Finnish labels.
 
-Some of the settings, for each key and dial:
+Some of the settings, for each key and dial. The menu shows only those that matter there:
 
 | Setting | Choices |
 |---|---|
+| First view | **Next class**, or its whole day |
+| Large text | **Time and room**, or the course name |
+| Press | **Switch between class and day**, go through the following classes (2/4, 3/4 …), or nothing |
+| Hold | **Next day that has classes**, back to the first view, refresh, or nothing. On a dial: **next class and refresh**, or only one of the two |
 | Course name | **Short**: *Linear Algebra, lecture MATH1234-3001* becomes *Linear Algebra*. Or without the code, or the full name. Two different courses never get the same name: then more of it is shown |
-| Class time | **On the top line**; only the start there; or under the name, with just the day on top. The strip always has a line for the times, unless only the start is chosen |
-| Room name | **Short**: *AGO sh250, Agora seminaarihuone 250* becomes *AGO sh250*, and of several rooms *MED C202 +1*. Or the full name, or hidden |
-| Hold | **Next class and refresh**, or only one of the two |
+| Room | **Short**: *AGO sh250, Agora seminaarihuone 250* becomes *AGO sh250*, and of several rooms *MED C202 +1*. Or the full name, or hidden |
+| Class time | When the course name is large: **on the top line**, only the start there, or under the name |
 
 OpenDeck keeps the layout and each key's settings in `~/.config/opendeck/`, not here.
 
