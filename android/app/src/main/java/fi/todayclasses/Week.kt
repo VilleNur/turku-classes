@@ -150,7 +150,7 @@ internal fun WeekDays(week: WeekPage, weekend: String, open: (Item) -> Unit, goT
 private fun LaterNotice(first: Later) {
     val colour = dayColor(true)
     val text = buildAnnotatedString {
-        withStyle(SpanStyle(colour, fontWeight = FontWeight.Bold)) { append(if (first.daysAway == 1) "Next classes tomorrow" else "Next classes in ${first.daysAway} days") }
+        withStyle(SpanStyle(colour, fontWeight = FontWeight.Bold)) { append(if (first.daysAway == 1) "Next class tomorrow" else "Next class in ${first.daysAway} days") }
         append(" · No classes before ${first.weekday} ${Week.shortDate(first.date)}")
     }
     Row(Modifier.fillMaxWidth().padding(16.dp, 2.dp, 16.dp, 8.dp).clip(RoundedCornerShape(6.dp)).background(colour.copy(alpha = 0.16f)).height(IntrinsicSize.Min)) {

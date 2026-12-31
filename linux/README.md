@@ -63,7 +63,7 @@ link, cache and hidden-course list.
 ### The week
 
 The week begins from today and moves on every day, so it always shows what is ahead. When these days have no classes, it opens
-on the next days that have, and a coloured band says how far they are: *Next classes in 11 days · No classes before Monday 11.01.* The
+on the next days that have, and a coloured band says how far they are: *Next class in 11 days · No classes before Monday 11.01.* The
 dates and day names of later days have that colour too. **Today** shows the empty days. Set under *Appearance*:
 
 - **Days:** 1 to 7, weekends included.

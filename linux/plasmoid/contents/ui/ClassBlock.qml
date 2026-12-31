@@ -22,7 +22,7 @@ Item {
     readonly property bool roomShown: root.cfg.showRooms && item.room !== "" && (showTime || lines > 1)
 
     implicitHeight: texts.implicitHeight + Kirigami.Units.smallSpacing
-    opacity: item.hidden ? 0.4 : finished ? 0.45 : item.mine ? 1 : 0.65
+    readonly property real strength: item.hidden ? 0.4 : finished ? 0.45 : item.mine ? 1 : 0.65
     clip: true
 
     activeFocusOnTab: true
@@ -38,14 +38,22 @@ Item {
         font.pointSize: Kirigami.Theme.smallFont.pointSize * block.zoom
     }
 
+    // Not see-through: a line of the hours behind the text would look like a cancelled class.
+    Rectangle {
+        visible: !block.showTime && !block.item.all_day
+        anchors.fill: parent
+        color: Kirigami.Theme.backgroundColor
+    }
     Rectangle {
         anchors.fill: parent
+        opacity: block.strength
         color: root.tint(block.colour, hover.hovered || block.activeFocus ? 0.32 : block.ongoing || block.item.important ? 0.28 : 0.15)
         border.width: block.item.important ? 2 : block.ongoing || block.activeFocus ? 1 : 0
         border.color: block.colour
     }
     Column {
         id: bar
+        opacity: block.strength
         width: 3
         height: parent.height
         Repeater {
@@ -61,6 +69,7 @@ Item {
 
     Column {
         id: texts
+        opacity: block.strength
         anchors.left: bar.right
         anchors.leftMargin: Kirigami.Units.smallSpacing
         anchors.right: parent.right
@@ -97,9 +106,11 @@ Item {
     }
 
     HiddenIcon {
+        opacity: block.strength
         visible: block.item.hidden
     }
     ChangeDot {
+        opacity: block.strength
         visible: (block.item.change || "") !== ""
     }
 

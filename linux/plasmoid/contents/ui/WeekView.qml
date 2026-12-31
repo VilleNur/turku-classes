@@ -122,7 +122,7 @@ ColumnLayout {
                 const f = week.first;
                 if (!f)
                     return "";
-                const when = f.days_away === 1 ? i18n("Next classes tomorrow") : i18n("Next classes in %1 days", f.days_away);
+                const when = f.days_away === 1 ? i18n("Next class tomorrow") : i18n("Next class in %1 days", f.days_away);
                 return "<b><font color=\"" + root.farColor + "\">" + when + "</font></b> · " + i18n("No classes before %1", f.weekday + " " + Tools.shortDate(f.date));
             }
         }
