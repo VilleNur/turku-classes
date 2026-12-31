@@ -8,10 +8,10 @@ don't need any of this.
 
 ## Install
 
-You need OpenDeck, Vartti itself ([linux/](../linux/README.md)), Git and Rust 1.89 or newer. In the folder that has `turku-classes`:
+You need OpenDeck, Vartti itself ([linux/](../linux/README.md)), Git and Rust 1.89 or newer. In the folder that has `vartti`:
 
 ```bash
-turku-classes/streamdeck/install.sh
+vartti/streamdeck/install.sh
 ```
 
 The first build needs the internet: it downloads the libraries, and the small core of

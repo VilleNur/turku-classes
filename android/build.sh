@@ -52,7 +52,7 @@ that app was signed with another key. Removing it deletes its calendar links and
 fi
 if [[ ${1:-} == release && $cert != "$release_cert" ]]; then stop "This is not signed with the release key, so nobody could update to it."; fi
 if [[ ${1:-} == release ]]; then
-    file=build/turku-classes-$version.apk
+    file=build/vartti-$version.apk
     cp $apk "$file"
     last=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
     notes=$(if [[ $last ]]; then git log --format='- %s' "$last..HEAD"; else echo "First release of the phone app."; fi)

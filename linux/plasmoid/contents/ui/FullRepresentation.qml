@@ -38,7 +38,12 @@ ColumnLayout {
     readonly property bool showWeek: timetable && root.weekView
     readonly property bool showList: timetable && !root.weekView && root.shownDays.length > 0
     readonly property real timetableHeight: ready && root.weekView ? weekView.wantedHeight
-        : ready && root.shownDays.length > 0 ? agendaColumn.implicitHeight : Kirigami.Units.gridUnit * 9
+        : ready && root.shownDays.length > 0 ? agendaColumn.implicitHeight : Math.max(Kirigami.Units.gridUnit * 9, messageHeight)
+    // A message in place of the timetable, with its icon and button.
+    readonly property real messageHeight: {
+        const shown = [cannotRun, addFirst, noClasses].find(m => m.visible);
+        return shown ? shown.implicitHeight + Kirigami.Units.gridUnit * 2 : 0;
+    }
     // A page in place of the timetable can make the pop-up higher, but not lower: it would jump away from the mouse.
     readonly property real bodyHeight: Math.max(timetableHeight, details.visible ? details.wantedHeight : hiddenList.visible ? hiddenList.wantedHeight : 0)
 
@@ -259,6 +264,7 @@ ColumnLayout {
         PlasmaExtras.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.gridUnit * 2
+            id: cannotRun
             visible: root.errorText !== ""
             iconName: "dialog-warning"
             text: i18n("Vartti cannot run")
@@ -268,6 +274,7 @@ ColumnLayout {
         PlasmaExtras.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.gridUnit * 2
+            id: addFirst
             visible: !root.errorText && root.needsSetup
             iconName: "view-calendar-day"
             text: i18n("Add your timetable")
@@ -282,6 +289,7 @@ ColumnLayout {
         PlasmaExtras.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.gridUnit * 2
+            id: noClasses
             visible: full.timetable && !root.weekView && root.shownDays.length === 0
             iconName: "checkmark"
             text: i18n("No upcoming classes")

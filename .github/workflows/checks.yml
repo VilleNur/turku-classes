@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          path: turku-classes
+          path: vartti
       - name: Tools
         run: |
           rustup toolchain install 1.101.0 --profile minimal --component clippy
@@ -25,27 +25,27 @@ jobs:
       - name: Shared program, tests
         if: ${{ !cancelled() }}
         run: cargo test --locked --no-fail-fast
-        working-directory: turku-classes/core
+        working-directory: vartti/core
       - name: Shared program, Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --all-targets --locked -- -D warnings
-        working-directory: turku-classes/core
+        working-directory: vartti/core
       - name: Shared program, with the oldest Rust that the README promises
         if: ${{ !cancelled() }}
         run: cargo +1.89.0 test --locked --target-dir target/oldest
-        working-directory: turku-classes/core
+        working-directory: vartti/core
       - name: Key, tests
         if: ${{ !cancelled() }}
         run: cargo test --locked --no-fail-fast
-        working-directory: turku-classes/streamdeck
+        working-directory: vartti/streamdeck
       - name: Key, Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --all-targets --locked -- -D warnings
-        working-directory: turku-classes/streamdeck
+        working-directory: vartti/streamdeck
       - name: Shell scripts can be read
         if: ${{ !cancelled() }}
         run: for f in linux/*.sh android/build.sh streamdeck/install.sh todayclasses-sync; do bash -n "$f" || exit 1; done
-        working-directory: turku-classes
+        working-directory: vartti
 
   android:
     name: Phone app

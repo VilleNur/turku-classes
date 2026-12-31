@@ -12,13 +12,13 @@ No GitHub account is needed.
 1. On the phone, open [Obtainium's releases](https://github.com/ImranR98/Obtainium/releases/latest), download
    `app-arm64-v8a-release.apk` (under *Assets*) and open it. Android asks whether the browser may install apps: allow it.
    Obtainium then also updates itself.
-2. In Obtainium, choose **Add app**, paste `https://github.com/VilleNur/turku-classes` as the **App source URL** and press **Add**.
+2. In Obtainium, choose **Add app**, paste `https://github.com/VilleNur/vartti` as the **App source URL** and press **Add**.
 3. Press **Install**. The first time, Android asks whether Obtainium may install apps: allow it and go back. Google Play
    Protect may also warn that it doesn't know the app, because it isn't in the Play Store.
 4. Open Vartti and add your calendar link in its settings.
 
 New versions show up under **Apps** in Obtainium. Your links and courses stay when the app is updated. You can also download the
-`.apk` file from the [releases page](https://github.com/VilleNur/turku-classes/releases) and open it, but then you must look for new
+`.apk` file from the [releases page](https://github.com/VilleNur/vartti/releases) and open it, but then you must look for new
 versions yourself.
 
 ## Build

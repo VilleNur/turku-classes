@@ -2,7 +2,7 @@
 
 This is a one-person hobby project, made with an AI assistant. It is public so that others can use it and learn from it.
 
-- **Bug reports are welcome.** [Open an issue](https://github.com/VilleNur/turku-classes/issues/new) and tell which version you use (Linux,
+- **Bug reports are welcome.** [Open an issue](https://github.com/VilleNur/vartti/issues/new) and tell which version you use (Linux,
   Android or Stream Deck), what you did, what happened and what you expected. Fixes come when there is time, and some may not
   come at all.
 - **A security problem** goes in a private report instead: see [SECURITY.md](SECURITY.md).

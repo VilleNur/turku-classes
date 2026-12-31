@@ -74,8 +74,8 @@ and a C compiler, because the installer builds the program on your computer. It 
 on Arch Linux. Other distributions haven't been tried.
 
 ```bash
-git clone https://github.com/VilleNur/turku-classes.git
-turku-classes/linux/install.sh
+git clone https://github.com/VilleNur/vartti.git
+vartti/linux/install.sh
 ```
 
 It installs only for you and doesn't need the administrator password. Then:
@@ -84,7 +84,7 @@ It installs only for you and doesn't need the administrator password. Then:
    place. If it isn't in the list, log out and in first.
 2. **Set it up:** right-click the icon or widget, choose *Configure*, and paste your calendar link.
 
-To update, run `git pull` in the `turku-classes` folder and then the installer again. `linux/uninstall.sh` removes the
+To update, run `git pull` in the `vartti` folder and then the installer again. `linux/uninstall.sh` removes the
 program. All settings and commands are in the [Linux guide](linux/README.md).
 
 ## Android
@@ -94,7 +94,7 @@ when the phone is asleep. It doesn't need a computer.
 
 It isn't in the Play Store. [Obtainium](https://github.com/ImranR98/Obtainium), a free app that installs other
 apps straight from GitHub, installs it from here and offers the updates: add
-`https://github.com/VilleNur/turku-classes` there and press *Install*. The
+`https://github.com/VilleNur/vartti` there and press *Install*. The
 [Android guide](android/README.md#install-and-update) has the steps, also for installing Obtainium.
 
 ## Stream Deck (OpenDeck)
@@ -108,10 +108,10 @@ its room.
 Press the key to see that whole day, and hold it for the next day that has classes. Shortly before a class it counts down,
 and during the class it shows how much is left. It also works on the dials of a Stream Deck +.
 
-It is optional and gets the timetable from the Linux version, so install that first. In the folder that has `turku-classes`:
+It is optional and gets the timetable from the Linux version, so install that first. In the folder that has `vartti`:
 
 ```bash
-turku-classes/streamdeck/install.sh
+vartti/streamdeck/install.sh
 ```
 
 More in the [Stream Deck guide](streamdeck/README.md). The key shares some code with [Ville's OpenDeck plugins](https://github.com/VilleNur/Ville-opendeck-plugins),
@@ -173,7 +173,7 @@ What this means for you:
 
 ## Found a bug?
 
-[Bug reports](https://github.com/VilleNur/turku-classes/issues) are welcome, but code contributions are not: this is a one-person project.
+[Bug reports](https://github.com/VilleNur/vartti/issues) are welcome, but code contributions are not: this is a one-person project.
 **Leave your calendar link and other private details out,** because reports are public. See [CONTRIBUTING.md](CONTRIBUTING.md), and
 [SECURITY.md](SECURITY.md) for reporting a security problem privately.
 
