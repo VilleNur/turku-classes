@@ -1,7 +1,7 @@
 {
 	"Name": "Next Class",
 	"Description": "Your next class with its time and room, or the whole day, from the Turku Classes timetable.",
-	"Author": "deckplugins",
+	"Author": "VilleNur",
 	"Version": "1.6.0",
 	"CodePaths": {
 		"x86_64-unknown-linux-gnu": "x86_64-unknown-linux-gnu/bin/opendeck-nextclass"
