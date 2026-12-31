@@ -81,7 +81,11 @@ PlasmaExtras.Representation {
                 id: title
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.smallSpacing
-                level: 3
+                level: 5
+                // Smaller still when the buttons need the room, and only then cut.
+                fontSizeMode: Text.HorizontalFit
+                minimumPointSize: Kirigami.Theme.smallFont.pointSize
+                verticalAlignment: Text.AlignVCenter
                 text: root.barTitle
                 textFormat: Text.PlainText
                 maximumLineCount: 1
@@ -121,6 +125,11 @@ PlasmaExtras.Representation {
                     enabled: !root.busy && !root.needsSetup
                     text: root.updatedAt ? i18n("Refresh timetable (updated %1)", root.updatedAt) : i18n("Refresh timetable")
                     onClicked: root.refreshNow()
+                }
+                BarButton {
+                    icon.name: "configure"
+                    text: i18n("Settings")
+                    onClicked: Plasmoid.internalAction("configure").trigger()
                 }
                 BarButton {
                     icon.name: "window-pin"

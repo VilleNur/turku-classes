@@ -297,7 +297,7 @@ private fun ClassBlock(slot: Slot, modifier: Modifier, lines: Int? = null, open:
         .background(colour.copy(alpha = if (on || i.important) 0.28f else 0.15f))
     if (i.important || on) m = m.border(if (i.important) 2.dp else 1.dp, colour, shape)
     // Read aloud as a whole, with the time also when it is only seen from the place.
-    val said = listOf(if (i.hidden) "Hidden" else "", if (i.important) "Important" else "", i.title, if (i.cancelled) "cancelled" else "", time, i.room, if (i.change.isNotEmpty()) "Changed in the last week" else "")
+    val said = listOf(if (i.hidden) "Hidden" else "", if (i.important) "Important" else "", slot.name, if (i.cancelled) "cancelled" else "", time, i.room, if (i.change.isNotEmpty()) "Changed in the last week" else "")
     m = m.clickable(onClickLabel = "Details", onClick = open).semantics(mergeDescendants = true) { contentDescription = said.filter { it.isNotEmpty() }.joinToString(", ") }
     Row(if (lines == null) m.height(IntrinsicSize.Min) else m) {
         Column(Modifier.width(3.dp).fillMaxHeight()) { colours.ifEmpty { listOf(colour) }.forEach { Box(Modifier.weight(1f).fillMaxWidth().background(it)) } }

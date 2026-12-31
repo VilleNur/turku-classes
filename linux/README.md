@@ -25,7 +25,7 @@ Then:
   the usual place, as the pop-up there fits the timetable. In the tray, all icons share one size and Plasma's own bar.
 - **Desktop:** right-click the desktop, choose *Add or Manage Widgets* and pick Turku Classes.
   You can use it on the panel and on the desktop at the same time.
-- **Set up:** right-click the widget, choose *Configure*, paste the
+- **Set up:** right-click the widget and choose *Configure*, or press the settings button at the top of the panel's pop-up. Paste the
   calendar link and click *Save link*. It is tried first, and saved only if it works. Or from a terminal:
   `todayclasses set-url`, which asks for the link
 

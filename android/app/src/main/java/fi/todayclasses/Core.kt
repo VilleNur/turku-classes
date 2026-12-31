@@ -25,10 +25,15 @@ data class Item(
     /** Hidden classes come only from [Core.loadWithHidden]. */
     val classHidden: Boolean = false, val courseHidden: Boolean = false,
     val calendarIds: List<String> = emptyList(),
+    /** The title without the course code, for the list, the widget and the reminders. Two courses that would look the same keep theirs. */
+    val short: String = title,
 ) {
     val hidden get() = classHidden || courseHidden
-    val starred get() = (if (important) "★ " else "") + title
-    val name get() = starred + if (cancelled) "  (cancelled)" else ""
+    val starred get() = (if (important) "★ " else "") + short
+    val name get() = starred + off
+    /** With the course code, for the details. */
+    val fullName get() = (if (important) "★ " else "") + title + off
+    private val off get() = if (cancelled) "  (cancelled)" else ""
     val time get() = when { allDay -> "ALL DAY"; ongoing -> "NOW–$end"; else -> "$start–$end" }
 
     /** How much of the class is over at [now], from 0 to 1. Subtracted as whole seconds: a Float has only every 128th of today's. */
@@ -158,11 +163,13 @@ object Core {
     }
     private fun agendaOf(j: JSONObject): Agenda {
         val st = j.getJSONObject("status")
+        val names = j.getJSONObject("names")
+        fun named(i: JSONObject) = item(i).let { it.copy(short = names.optString(it.title, it.title)) }
         return Agenda(
             days = j.getJSONArray("days").map { d ->
-                Day(d.getString("heading"), d.getString("label"), d.getBoolean("far"), d.getJSONArray("items").map(::item))
+                Day(d.getString("heading"), d.getString("label"), d.getBoolean("far"), d.getJSONArray("items").map(::named))
             },
-            mine = j.getJSONArray("mine_days").map { it.getJSONArray("items").map(::item) }.flatten(),
+            mine = j.getJSONArray("mine_days").map { it.getJSONArray("items").map(::named) }.flatten(),
             courses = j.getJSONArray("courses").map {
                 Course(it.getString("title"), it.getString("calendar"), it.getString("calendar_name"), it.getBoolean("hidden"), it.getInt("sessions"), it.getString("origin"), it.text("added_id"))
             },

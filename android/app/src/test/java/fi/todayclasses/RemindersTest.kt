@@ -39,6 +39,17 @@ class RemindersTest {
     }
 
     @Test
+    fun onlyTheDetailsHaveTheCourseCode() {
+        val i = item("Physics TE00AB12-3001", t, cancelled = true).copy(short = "Physics", important = true)
+        assertEquals("★ Physics", i.starred)
+        assertEquals("★ Physics  (cancelled)", i.name)
+        assertEquals("★ Physics TE00AB12-3001  (cancelled)", i.fullName)
+        assertEquals("Chemistry", item("Chemistry", t).starred)
+        // The mark that a reminder was sent must not depend on how the name is shown.
+        assertEquals("$t|Physics TE00AB12-3001", Reminders.key(i))
+    }
+
+    @Test
     fun progressMovesEverySecond() {
         val i = item("A", 1_798_470_000)
         assertEquals(0f, i.progress(i.startTs - 9), 0f)

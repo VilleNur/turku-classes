@@ -55,7 +55,7 @@ internal fun ClassDetails(day: String, i: Item, several: Boolean, close: () -> U
             // The texts can be copied.
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(i.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(i.fullName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     facts.forEach { (label, text) ->
                         Column {
                             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

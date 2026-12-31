@@ -63,7 +63,7 @@ object Notices {
         fresh.forEach { i ->
             val text = "${i.start}–${i.end}" + if (i.room.isEmpty()) "" else " · ${i.room}"
             // Goes away by itself a while after the class has started.
-            show(ctx, Reminders.key(i), REMINDERS, "${i.title} in ${(i.startTs - now + 59) / 60} min", text, until = i.startTs + 15 * 60)
+            show(ctx, Reminders.key(i), REMINDERS, "${i.short} in ${(i.startTs - now + 59) / 60} min", text, until = i.startTs + 15 * 60)
         }
         if (fresh.isNotEmpty()) prefs(ctx).edit { putStringSet("sent", due.map(Reminders::key).toSet()) }
     }
