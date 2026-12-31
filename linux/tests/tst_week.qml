@@ -29,6 +29,16 @@ TestCase {
         compare([30, 59 * 60, 3600, 5400, 7199 - 60, 7200].map(Tools.badge), ["1m", "59m", "1h", "1h", "1h", "2h"]);
     }
 
+    // Every box around the widget, and nothing else.
+    function test_hideHoverBox() {
+        let hidden = 0;
+        const box = parent => ({ parent: parent, hideImmediately: () => hidden++ });
+        Tools.hideHoverBox({ parent: { parent: box({ parent: box(null) }) } });
+        compare(hidden, 2);
+        Tools.hideHoverBox({ parent: null });
+        compare(hidden, 2);
+    }
+
     function test_weekends() {
         const days = [day(false, []), day(true, []), day(true, [item(10, 12)])];
         const seen = w => Tools.weekDays(days, w).map(d => d.line);

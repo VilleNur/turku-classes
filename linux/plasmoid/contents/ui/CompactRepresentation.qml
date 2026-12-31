@@ -2,6 +2,7 @@ import QtQuick
 import org.kde.plasma.plasmoid
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
+import "code/tools.js" as Tools
 
 MouseArea {
     id: compact
@@ -10,7 +11,11 @@ MouseArea {
 
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
     hoverEnabled: true
-    onPressed: wasExpanded = root.expanded
+    onPressed: mouse => {
+        wasExpanded = root.expanded;
+        if (mouse.button === Qt.LeftButton)
+            Tools.hideHoverBox(compact);
+    }
     onClicked: mouse => {
         if (mouse.button === Qt.MiddleButton)
             root.refreshNow();
