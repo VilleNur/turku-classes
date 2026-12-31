@@ -140,8 +140,8 @@ ColumnLayout {
 
     RowLayout {
         id: header
-        // In the tray, Plasma's bar has the title and the buttons, and only a problem is told here.
-        visible: !root.inTray || root.refreshError !== "" || root.warning !== ""
+        // In the tray and on a panel, the bar above has the title and the buttons, and only a problem is told here.
+        visible: root.onDesktop || root.refreshError !== "" || root.warning !== ""
         Layout.fillWidth: true
         spacing: Kirigami.Units.smallSpacing
 
@@ -151,7 +151,7 @@ ColumnLayout {
 
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
-                visible: !root.inTray
+                visible: root.onDesktop
                 // In the week, the band already says how far the next class is.
                 text: root.weekView && root.nextItem && root.ownDays[0].far ? i18n("Next: %1", root.nextItem.title) : root.headline
                 textFormat: Text.PlainText
@@ -169,10 +169,7 @@ ColumnLayout {
                         return i18n("Could not update: %1", root.refreshError);
                     if (root.warning)
                         return root.warning + ".";
-                    const st = root.agenda && root.agenda.status;
-                    if (st && st.last_success)
-                        return i18n("Updated %1", Tools.when(st.last_success));
-                    return "";
+                    return root.updatedAt ? i18n("Updated %1", root.updatedAt) : "";
                 }
                 textFormat: Text.PlainText
                 color: root.refreshError || root.warning ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
@@ -186,7 +183,7 @@ ColumnLayout {
         // Only there when something is hidden.
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
-            visible: !root.inTray && full.ready && (root.hasHidden || root.showHidden)
+            visible: root.onDesktop && full.ready && (root.hasHidden || root.showHidden)
             icon.name: root.showHidden ? "view-visible-symbolic" : "view-hidden-symbolic"
             checkable: true
             checked: root.showHidden
@@ -201,7 +198,7 @@ ColumnLayout {
         }
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
-            visible: !root.inTray && full.ready && root.hasHidden
+            visible: root.onDesktop && full.ready && root.hasHidden
             icon.name: "view-list-details-symbolic"
             checkable: true
             checked: full.hiddenOpen
@@ -217,7 +214,7 @@ ColumnLayout {
         }
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
-            visible: !root.inTray && full.ready
+            visible: root.onDesktop && full.ready
             icon.name: root.weekView ? "view-calendar-list" : "view-calendar-week"
             onClicked: root.switchView()
             display: QQC2.AbstractButton.IconOnly
@@ -228,7 +225,7 @@ ColumnLayout {
         }
         PlasmaComponents3.ToolButton {
             Layout.alignment: Qt.AlignTop
-            visible: !root.inTray
+            visible: root.onDesktop
             icon.name: "view-refresh"
             enabled: !root.busy && !root.needsSetup
             onClicked: root.refreshNow()

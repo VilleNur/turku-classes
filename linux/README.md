@@ -19,12 +19,12 @@ sudo pacman -S --needed git rust gcc   # once; Rust 1.89 or newer and a C compil
 
 Then:
 
-- **Tray:** the widget appears in the system tray after your next login. Or run
-  `systemctl --user restart plasma-plasmashell` to reload the panel now. If it
-  goes into the hidden-icons arrow, open System Tray Settings, go to Entries and set
-  Turku Classes to *Always shown*.
+- **Panel:** right-click the panel, choose *Add or Manage Widgets* and drag Turku Classes to its place, for example beside the
+  clock. If it isn't in the list, log out and in, or run `systemctl --user restart plasma-plasmashell`.
+- **Tray, instead of the panel:** open System Tray Settings, go to Entries and set Turku Classes to *Always shown*. The panel is
+  the usual place, as the pop-up there fits the timetable. In the tray, all icons share one size and Plasma's own bar.
 - **Desktop:** right-click the desktop, choose *Add or Manage Widgets* and pick Turku Classes.
-  You can use it in the tray and on the desktop at the same time.
+  You can use it on the panel and on the desktop at the same time.
 - **Set up:** right-click the widget, choose *Configure*, paste the
   calendar link and click *Save link*. It is tried first, and saved only if it works. Or from a terminal:
   `todayclasses set-url`, which asks for the link
@@ -34,11 +34,12 @@ link, cache and hidden-course list.
 
 ## Using it
 
-- **Left-click** the tray icon to open the timetable. **Middle-click** refreshes it.
-- **List or week:** the arrow at the top left of the tray's pop-up changes between the next classes and a week, and from a class or
-  the list of everything hidden it goes back. Plasma shows the arrow only when some tray icons are hidden; without it, and on the desktop or
-  a panel, a button does the same. Under *Appearance* the arrow can open the hidden icons instead, as in other tray widgets. Each widget remembers its own choice; the
-  tray begins with the week, the desktop with the list. To see both at once, add the widget to the desktop twice.
+- **Left-click** the icon to open the timetable. **Middle-click** refreshes it.
+- **The pin** at the top keeps the pop-up open while you use other windows.
+- **List or week:** a button at the top changes between the next classes and a week. In the tray, the arrow at the top left does it, and
+  from a class or the list of everything hidden it goes back. Plasma shows that arrow only when some tray icons are hidden, and otherwise
+  there is a button. Under *Appearance* the arrow can open the hidden icons instead, as in other tray widgets. Each widget remembers its own choice; the
+  panel and the tray begin with the week, the desktop with the list. To see both at once, add the widget to the desktop twice.
 - **Click a class** to see its room, full address and description, such as the teacher. The texts can be copied. From there you can also:
   - **Mark as important,** for example an exam. It gets a ★ and stands out in the week and the list. The mark follows the class if
     it is moved.
@@ -52,9 +53,9 @@ link, cache and hidden-course list.
 - **Hover** over the icon to see the current or next class, its room, and the class after it, and why the last update failed if it did.
   Under *Appearance* this box can be turned off.
 - **Badge** on the icon: a countdown (`25m`) once the next class is within an
-  hour, and `NOW` during a class. Set under *Appearance*, only in the tray widget's settings.
+  hour, and `NOW` during a class. Set under *Appearance*, not in the desktop widget's settings.
 - **Reminders:** a desktop notification 10 minutes before each class (adjustable). One that could not be shown is tried again a minute later.
-  With the widget in both the tray and on the desktop, you still get only one.
+  With the widget both on the panel and on the desktop, you still get only one.
 - **Timetable changes:** a notification when a class is moved, added, cancelled, removed or gets another
   room. Hidden courses stay quiet. `todayclasses changes` lists the last week. Both are set under *Notifications*, in each widget's own settings.
 - **Classes in progress** get a highlight and a progress bar. Cancelled

@@ -34,9 +34,11 @@ cat <<'MSG'
 
 Done.
 
-  Tray:     right-click the tray arrow > Configure System Tray > Entries >
-            Turku Classes > Always shown. (New widgets show up in the tray after
-            the next login, or after: systemctl --user restart plasma-plasmashell)
+  Panel:    right-click the panel > Add or Manage Widgets > drag Turku Classes
+            to its place. (If it isn't in the list, log out and in, or run:
+            systemctl --user restart plasma-plasmashell)
+  Tray:     instead of the panel: System Tray Settings > Entries >
+            Turku Classes > Always shown.
   Desktop:  right-click the desktop > Add or Manage Widgets > Turku Classes.
   Setup:    right-click the widget > Configure > paste your calendar link,
             or in a terminal: todayclasses set-url (it asks for the link)

@@ -16,6 +16,8 @@ PlasmoidItem {
                                       || Plasmoid.formFactor === PlasmaCore.Types.MediaCenter
     // In the tray, Plasma puts its own bar above the widget: an arrow, the title, buttons.
     readonly property bool inTray: Plasmoid.containment !== null && Plasmoid.containment.pluginName === "org.kde.plasma.systemtray"
+    // On a panel, the pop-up has a bar of ours (PanelPopup).
+    readonly property bool onPanel: !onDesktop && !inTray
     readonly property bool arrowThere: inTray && Tools.trayHidden(root) > 0
     readonly property bool arrowSwitches: arrowThere && cfg.arrow === "view"
 
@@ -105,6 +107,9 @@ PlasmoidItem {
     // Updated, but some of it couldn't be read.
     readonly property string warning: refreshError === "" && agenda && agenda.status && agenda.status.warning ? agenda.status.warning : ""
 
+    // When it was last downloaded: "19:43" or "5.1. 09:03"
+    readonly property string updatedAt: agenda && agenda.status && agenda.status.last_success ? Tools.when(agenda.status.last_success) : ""
+
     readonly property string countdownText: {
         if (!cfg.showBadge || !nextItem)
             return "";
@@ -165,7 +170,13 @@ PlasmoidItem {
     // Only for the desktop: the system tray never opens a widget that asks for its icon here.
     preferredRepresentation: onDesktop ? fullRepresentation : null
     compactRepresentation: CompactRepresentation {}
-    fullRepresentation: FullRepresentation {}
+    fullRepresentation: onPanel ? panelPopup : timetablePage
+    Component { id: timetablePage; FullRepresentation {} }
+    Component { id: panelPopup; PanelPopup {} }
+    // The timetable itself, wherever it is.
+    readonly property var page: !fullRepresentationItem ? null : fullRepresentationItem.page ? fullRepresentationItem.page : fullRepresentationItem
+    // In the tray, the pin is Plasma's own.
+    hideOnWindowDeactivate: !(onPanel && cfg.pin)
 
     // The title of the pop-up, and the first line of the hover text.
     readonly property string headline: {
@@ -307,12 +318,12 @@ PlasmoidItem {
     }
 
     // Plasma's arrow does this when it is enabled, and otherwise opens the tray's drawer.
-    readonly property bool pageOpen: fullRepresentationItem !== null && (fullRepresentationItem.openItem !== null || fullRepresentationItem.hiddenOpen)
+    readonly property bool pageOpen: page !== null && (page.openItem !== null || page.hiddenOpen)
     property PlasmaCore.Action backAction: PlasmaCore.Action {
         enabled: root.pageOpen || (root.arrowSwitches && root.agenda !== null)
         onTriggered: {
             if (root.pageOpen)
-                root.fullRepresentationItem.closePage();
+                root.page.closePage();
             else
                 root.switchView();
         }
@@ -333,7 +344,7 @@ PlasmoidItem {
             priority: PlasmaCore.Action.HighPriority
             text: i18n("List everything hidden")
             icon.name: "view-list-details-symbolic"
-            onTriggered: root.fullRepresentationItem.toggleHiddenList()
+            onTriggered: root.page.toggleHiddenList()
         },
         PlasmaCore.Action {
             visible: root.inTray && root.agenda !== null
@@ -343,10 +354,9 @@ PlasmoidItem {
             onTriggered: root.switchView()
         },
         PlasmaCore.Action {
-            readonly property var updated: root.inTray && root.agenda && root.agenda.status ? root.agenda.status.last_success : null
             priority: root.inTray ? PlasmaCore.Action.HighPriority : PlasmaCore.Action.NormalPriority
             enabled: !root.busy && !root.needsSetup
-            text: updated ? i18n("Refresh timetable (updated %1)", Tools.when(updated)) : i18n("Refresh timetable")
+            text: root.inTray && root.updatedAt ? i18n("Refresh timetable (updated %1)", root.updatedAt) : i18n("Refresh timetable")
             icon.name: "view-refresh"
             onTriggered: root.refreshNow()
         }

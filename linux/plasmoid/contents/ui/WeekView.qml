@@ -33,7 +33,7 @@ ColumnLayout {
     // How high it would like to be, for the pop-up.
     readonly property real wantedHeight: nav.implicitHeight + spacing + (first ? notice.implicitHeight + spacing : 0)
         + (empty ? Kirigami.Units.gridUnit * 9
-                 : columns ? Kirigami.Units.gridUnit * (3 + (hours.to - hours.from - freeCount) * 2 + freeHours.length) : rows.implicitHeight)
+                 : columns ? Kirigami.Units.gridUnit * (3 + (hours.to - hours.from - freeCount) * 2.4 + freeHours.length) : rows.implicitHeight)
 
     function dayName(d) {
         return d.days_away === 0 ? i18n("Today") : d.weekday.slice(0, 3);

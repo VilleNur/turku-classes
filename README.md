@@ -33,7 +33,7 @@ It only shows classes. It has no homework, exam lists or month view.
 
 | You have | What you get | State |
 |---|---|---|
-| [**Linux**](#linux) with KDE Plasma 6 | An icon beside the clock, a desktop widget and a terminal command | In daily use |
+| [**Linux**](#linux) with KDE Plasma 6 | An icon on the panel, a desktop widget and a terminal command | In daily use |
 | [**Android**](#android) 12 or newer | An app and a home screen widget | In use, but new and little tested |
 | [**Stream Deck**](#stream-deck-opendeck) with OpenDeck, on Linux | A key that shows the next class; an extra for the Linux version | In daily use on one computer |
 | [**Windows**](#windows) | Nothing at the moment | An old version existed, a new one may come |
@@ -61,7 +61,7 @@ Other calendar links should work too, if they are in the usual iCalendar (`.ics`
 
 This version has three parts, installed together:
 
-- **Tray icon:** counts down to the next class. Click it to see the coming week.
+- **Panel icon:** counts down to the next class. Click it to see the coming week.
 - **Desktop widget:** always in view, as a list of the next classes or as a week. Use either or both.
 - **Terminal command:** `todayclasses` prints today and the next day with classes. The project was first called
   TodayClasses, and the command kept that name.
@@ -77,8 +77,8 @@ turku-classes/linux/install.sh
 
 It installs only for you and doesn't need the administrator password. Then:
 
-1. **Show it:** the tray icon appears after you log out and in. For the desktop, right-click it, choose
-   *Add or Manage Widgets* and pick Turku Classes.
+1. **Show it:** right-click the panel or the desktop, choose *Add or Manage Widgets* and drag Turku Classes to its
+   place. If it isn't in the list, log out and in first.
 2. **Set it up:** right-click the icon or widget, choose *Configure*, and paste your calendar link.
 
 To update, run `git pull` in the `turku-classes` folder and then the installer again. `linux/uninstall.sh` removes the

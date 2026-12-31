@@ -8,7 +8,7 @@
         ],
         "Category": "Date and Time",
         "Description": "Your upcoming classes from your calendar links",
-        "EnabledByDefault": true,
+        "EnabledByDefault": false,
         "Icon": "todayclasses",
         "Id": "fi.todayclasses",
         "License": "MIT",

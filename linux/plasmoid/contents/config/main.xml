@@ -42,6 +42,10 @@
       <label>The arrow at the top left of the tray's pop-up: "view" switches between the list and the week, "tray" opens the hidden icons</label>
       <default>view</default>
     </entry>
+    <entry name="pin" type="Bool">
+      <label>On a panel: the pop-up stays open when another window is clicked</label>
+      <default>false</default>
+    </entry>
     <entry name="weekDays" type="Int">
       <label>Days in the week view, today included</label>
       <default>7</default>
