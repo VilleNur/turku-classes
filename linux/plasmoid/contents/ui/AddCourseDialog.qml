@@ -130,7 +130,7 @@ Kirigami.Dialog {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: i18n("Open the course in the University of Turku (opas.peppi.utu.fi) or Åbo Akademi (studiehandboken.abo.fi) study guide and copy its address. The class times are checked again twice a day.")
+                text: i18n("Open the course in the University of Turku (opas.peppi.utu.fi) or Åbo Akademi (studiehandboken.abo.fi) study guide and copy its address. Changes to the class times show up by themselves.")
             }
             RowLayout {
                 Layout.fillWidth: true
