@@ -353,6 +353,7 @@ ColumnLayout {
                                 // Only between classes: the heading belongs close to its first one.
                                 Layout.topMargin: index > 0 ? Math.round(root.cfg.classSpacing * full.zoom) : 0
                                 item: modelData
+                                first: index === 0
                                 far: dayBlock.modelData.far
                                 onOpened: full.open(item, dayBlock.modelData)
                                 zoom: full.zoom

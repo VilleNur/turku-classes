@@ -10,11 +10,13 @@ Item {
 
     required property var item
     property bool far: false   // a week or more ahead
+    property bool first: false // right under the heading of its day, so without space above
     property real zoom: 1
     property real timeWidth: 0
     signal opened()
 
-    implicitHeight: content.implicitHeight + Kirigami.Units.smallSpacing * 2
+    readonly property real spaceAbove: first ? 0 : Kirigami.Units.smallSpacing
+    implicitHeight: spaceAbove + content.implicitHeight + Kirigami.Units.smallSpacing
     Layout.fillWidth: true
 
     readonly property real progress: item.ongoing ? Math.min(1, Math.max(0, (root.nowTs - item.start_ts) / Math.max(1, item.end_ts - item.start_ts))) : 0
@@ -53,7 +55,7 @@ Item {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.topMargin: Kirigami.Units.smallSpacing
+        anchors.topMargin: row.spaceAbove
         anchors.bottomMargin: Kirigami.Units.smallSpacing
         width: 4
         Repeater {
@@ -74,7 +76,8 @@ Item {
         anchors.left: parent.left
         anchors.leftMargin: root.showBars ? bar.width + Kirigami.Units.largeSpacing : 0
         anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.top: parent.top
+        anchors.topMargin: row.spaceAbove
         spacing: Kirigami.Units.largeSpacing
 
         PlasmaComponents3.Label {
