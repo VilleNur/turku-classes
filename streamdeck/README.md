@@ -46,6 +46,7 @@ Some of the settings, for each key and dial. The menu shows only those that matt
 | Hold | **Next day that has classes**, back to the first view, refresh, or nothing. On a dial: **next class and refresh**, or only one of the two |
 | Course name | **Short**: *Linear Algebra, lecture MATH1234-3001* becomes *Linear Algebra*. Or without the code, or the full name. Two different courses never get the same name: then more of it is shown |
 | Room | **Short**: *AGO sh250, Agora seminaarihuone 250* becomes *AGO sh250*, and of several rooms *MED C202 +1*. Or the full name, or hidden |
+| Countdown | On the top line **from 90 minutes before**, from another time (15 minutes to 3 hours), or off |
 | Class time | When the course name is large: **on the top line**, only the start there, or under the name |
 
 OpenDeck keeps the layout and each key's settings in `~/.config/opendeck/`, not here.

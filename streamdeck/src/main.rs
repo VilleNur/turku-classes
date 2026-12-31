@@ -392,16 +392,25 @@ enum Phase {
     Later,
 }
 
-/// From this many minutes before a class the top line counts down to it.
-const COUNTDOWN_MINS: i64 = 90;
-
 /// How many seconds before a class it starts "soon".
 fn lead(s: &Value) -> i64 {
     seconds(s, "lead", 15) as i64 * 60
 }
 
+/// What changes when a class is near.
+#[derive(Clone, Copy)]
+struct Near {
+    /// Seconds before a class that it starts "soon".
+    lead: i64,
+    /// Minutes before a class that the top line counts down to it; 0: never.
+    count: i64,
+}
+fn near(s: &Value) -> Near {
+    Near { lead: lead(s), count: seconds(s, "countFrom", 90) as i64 }
+}
+
 /// (status line, phase, progress 0–100 while ongoing)
-fn status(c: &Class, now: i64, fi: bool, lead: i64) -> (String, Phase, f64) {
+fn status(c: &Class, now: i64, fi: bool, near: Near) -> (String, Phase, f64) {
     if c.start_ts <= now && now < c.end_ts {
         let left = (c.end_ts - now + 59) / 60;
         let progress = (now - c.start_ts) as f64 * 100.0 / (c.end_ts - c.start_ts).max(1) as f64;
@@ -412,12 +421,12 @@ fn status(c: &Class, now: i64, fi: bool, lead: i64) -> (String, Phase, f64) {
     if mins <= 0 {
         return (tr(fi, "Starting", "Alkaa").into(), Phase::Soon, 0.0);
     }
-    if mins <= COUNTDOWN_MINS {
-        let phase = if c.start_ts - now <= lead { Phase::Soon } else { Phase::Later };
+    let phase = if c.start_ts - now <= near.lead { Phase::Soon } else { Phase::Later };
+    if mins <= near.count {
         let text = if fi { format!("{} päästä", duration_text(mins)) } else { format!("in {}", duration_text(mins)) };
         return (text, phase, 0.0);
     }
-    (format!("{} {}", day_text(c, fi), c.start), Phase::Later, 0.0)
+    (format!("{} {}", day_text(c, fi), c.start), phase, 0.0)
 }
 
 /// "Today", "Tomorrow", "Fri" or, from a week ahead, "Fri 15.1."
@@ -490,11 +499,11 @@ enum Times {
 }
 
 /// The top line, and whether it says when the class starts.
-fn header(c: &Class, now: i64, fi: bool, times: Times, lead: i64) -> (String, bool, Phase, f64) {
-    let (text, phase, progress) = status(c, now, fi, lead);
+fn header(c: &Class, now: i64, fi: bool, times: Times, near: Near) -> (String, bool, Phase, f64) {
+    let (text, phase, progress) = status(c, now, fi, near);
     let both = format!("{} {}", day_text(c, fi), times_short(c));
     let (line, has_start) = match times {
-        _ if minutes_to(c, now) <= COUNTDOWN_MINS => (text, false),
+        _ if minutes_to(c, now) <= near.count.max(0) => (text, false),
         Times::Below => (day_text(c, fi), false),
         // In a week or more the end doesn't matter yet.
         Times::Line if !c.far && text_width(&both) * 14.0 <= ROOM => (both, true),
@@ -847,7 +856,7 @@ fn render_key(app: &App, inst: &Instance) -> String {
         Screen::Day(day) => {
             let (s, now) = (&inst.settings, now_ts());
             let c = day[0];
-            let color = |c: &Class| day_color(c, s).unwrap_or(phase_color(status(c, now, fi, lead(s)).1)).to_string();
+            let color = |c: &Class| day_color(c, s).unwrap_or(phase_color(status(c, now, fi, near(s)).1)).to_string();
             body += &top_line(&format!("{} · {}", day_text(c, fi), day.len()), &color(c), app.stale());
             body += &match day[..] {
                 // There is space for more of the name.
@@ -862,7 +871,7 @@ fn render_key(app: &App, inst: &Instance) -> String {
         }
         Screen::Class(c, i, n) if inst.settings["large"] != "name" => {
             let s = &inst.settings;
-            let (line, _, phase, progress) = header(c, now_ts(), fi, Times::Below, lead(s));
+            let (line, _, phase, progress) = header(c, now_ts(), fi, Times::Below, near(s));
             let color = day_color(c, s).unwrap_or(phase_color(phase));
             let number = if i > 0 { format!(" · {}/{n}", i + 1) } else { String::new() };
             let space = ROOM - if app.stale() { 24.0 } else { 0.0 } - text_width(&number) * 14.0;
@@ -884,7 +893,7 @@ fn render_key(app: &App, inst: &Instance) -> String {
                 Some("top") => Times::Start,
                 _ => Times::Line,
             };
-            let (line, has_start, phase, progress) = header(c, now_ts(), fi, place, lead(s));
+            let (line, has_start, phase, progress) = header(c, now_ts(), fi, place, near(s));
             let color = day_color(c, s).unwrap_or(phase_color(phase));
             body += &top_line(&without_now(line, ROOM), color, false);
 
@@ -946,7 +955,7 @@ fn render_strip(app: &App, inst: &Instance) -> Value {
         Screen::Class(c, i, n) => {
             // The strip has a line of its own for the times.
             let place = if inst.settings["time"] == "top" { Times::Start } else { Times::Below };
-            let (line, has_start, phase, progress) = header(c, now_ts(), fi, place, lead(&inst.settings));
+            let (line, has_start, phase, progress) = header(c, now_ts(), fi, place, near(&inst.settings));
             let color = day_color(c,&inst.settings).unwrap_or(phase_color(phase));
             let room = shown_room(c, &inst.settings);
             let times = times_short(c);
@@ -1473,7 +1482,7 @@ mod tests {
     fn the_top_line_is_short() {
         let top = |label: &str, far: bool, end: &str, fi: bool, times: Times| {
             let c = Class { date: "2027-01-15".into(), day_label: label.into(), far, end: end.into(), ..class(1_000_000, 1_006_300) };
-            header(&c, 0, fi, times, 900).0
+            header(&c, 0, fi, times, near(&Value::Null)).0
         };
         let (en, fi) = (false, true);
         assert_eq!(top("Friday", false, "12:00", en, Times::Line), "Fri 10:15–12");
@@ -1603,7 +1612,7 @@ mod tests {
     fn soon_is_what_the_settings_say() {
         let c = class(10_000, 13_000);
         for (lead, soon) in [(900, false), (1800, true)] {
-            assert!((status(&c, 10_000 - 1500, false, lead).1 == Phase::Soon) == soon);
+            assert!((status(&c, 10_000 - 1500, false, Near { lead, count: 90 }).1 == Phase::Soon) == soon);
         }
     }
 
@@ -1958,15 +1967,33 @@ mod tests {
     }
 
     #[test]
+    fn the_countdown_begins_when_chosen() {
+        let c = Class { day_label: "Today".into(), start: "10:15".into(), ..class(10_000, 13_000) };
+        let top = |mins: i64, s: Value| {
+            let (line, _, phase, _) = header(&c, 10_000 - mins * 60, false, Times::Below, near(&s));
+            (line, phase == Phase::Soon)
+        };
+        let t = |line: &str, soon| (line.to_string(), soon);
+        assert_eq!((top(90, json!({})), top(91, json!({}))), (t("in 1 h 30 min", false), t("Today", false)));
+        assert_eq!(top(40, json!({"countFrom": "30"})), t("Today", false));
+        assert_eq!(top(170, json!({"countFrom": "180"})), t("in 2 h 50 min", false));
+        // Without a countdown the colour still tells that it starts soon, and a class that is on says so.
+        let never = json!({"countFrom": "0"});
+        assert_eq!(top(10, never.clone()), t("Today", true));
+        assert!(top(0, never).0.starts_with("Now"));
+    }
+
+    #[test]
     fn countdown_wording() {
+        let usual = near(&Value::Null);
         let c = class(10_000, 10_000 + 90 * 60);
-        assert_eq!(status(&c, 10_000 - 25 * 60, false, 900).0, "in 25 min");
-        assert_eq!(status(&c, 10_000 - 25 * 60, true, 900).0, "25 min päästä");
-        assert!(status(&c, 10_000 - 10 * 60, false, 900).1 == Phase::Soon);
-        let (line, phase, p) = status(&c, 10_000 + 45 * 60, false, 900);
+        assert_eq!(status(&c, 10_000 - 25 * 60, false, usual).0, "in 25 min");
+        assert_eq!(status(&c, 10_000 - 25 * 60, true, usual).0, "25 min päästä");
+        assert!(status(&c, 10_000 - 10 * 60, false, usual).1 == Phase::Soon);
+        let (line, phase, p) = status(&c, 10_000 + 45 * 60, false, usual);
         assert_eq!(line, "Now · 45 min left");
         assert!(phase == Phase::Ongoing && (p - 50.0).abs() < 0.1);
-        assert_eq!(status(&c, 10_000 - 5 * 3600, false, 900).0, "Today 10:15");
+        assert_eq!(status(&c, 10_000 - 5 * 3600, false, usual).0, "Today 10:15");
     }
 
     #[test]
