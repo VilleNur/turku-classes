@@ -20,6 +20,13 @@ KCM.SimpleKCM {
     property bool loading: true
     property int running: 0
     readonly property bool working: running > 0
+    property bool upToDate: false   // a refresh has just found nothing new
+
+    Timer {
+        id: upToDateTimer
+        interval: 4000
+        onTriggered: page.upToDate = false
+    }
 
     Runner {
         id: exec
@@ -70,6 +77,21 @@ KCM.SimpleKCM {
         message.type = type;
         message.text = Tools.plain(text);
         message.visible = true;
+    }
+
+    // Only a change is worth a message. Without one the button itself tells that it worked.
+    function refresh() {
+        upToDate = false;
+        change(["refresh", "--json"], data => {
+            const news = data.changes || [];
+            if (data.course_error)
+                return say(Kirigami.MessageType.Warning, data.course_error);
+            if (news.length > 0)
+                return say(Kirigami.MessageType.Positive, news.slice(0, 3).join(" · ")
+                    + (news.length > 3 ? " · " + i18n("and %1 more", news.length - 3) : ""));
+            upToDate = true;
+            upToDateTimer.restart();
+        });
     }
 
     function saved(data) {
@@ -271,11 +293,10 @@ KCM.SimpleKCM {
             }
             QQC2.Button {
                 visible: page.calendars.length > 0 || page.courses.some(c => c.origin === "link")
-                text: i18n("Refresh")
-                icon.name: "view-refresh"
+                text: page.upToDate ? i18n("Up to date") : i18n("Refresh")
+                icon.name: page.upToDate ? "checkmark" : "view-refresh"
                 enabled: !page.working
-                onClicked: page.change(["refresh", "--json"], data => page.say(Kirigami.MessageType.Positive,
-                    i18np("Timetable updated: %1 class to come.", "Timetable updated: %1 classes to come.", data.sessions)))
+                onClicked: page.refresh()
             }
             QQC2.Button {
                 text: i18n("Other devices")

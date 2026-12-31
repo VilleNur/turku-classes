@@ -219,6 +219,11 @@ pub fn recent(p: &Paths, now: i64) -> Vec<Change> {
     list
 }
 
+/// What was found at `start` or later, in a few words each: what a refresh by hand has brought.
+pub fn since(p: &Paths, start: i64) -> Vec<String> {
+    load_from(p).into_iter().filter(|c| c.at >= start).map(|c| c.summary).collect()
+}
+
 pub fn record(p: &Paths, new: Vec<Change>, now: i64) {
     if new.is_empty() {
         return;
@@ -368,6 +373,7 @@ mod tests {
         record(&p, vec![c(9, 1_000_200)], 1_000_200);
         announce(&p, 1_000_200 + ANNOUNCE + 1, |_| panic!("too old"));
         assert_eq!(recent(&p, 1_000_300).len(), 5);
+        assert_eq!((since(&p, 1_000_200), since(&p, 1_000_201).len()), (vec!["New course: 9".to_string()], 0), "what one refresh brought");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

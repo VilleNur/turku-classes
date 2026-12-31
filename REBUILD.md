@@ -47,6 +47,8 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | One version number in `core/Cargo.toml` for the program, the widget and the phone app (3.0) | A release is one thing to number. The key has its own |
 | Course links use the study guides' public JSON interface | Exact start, end and room, instead of reading web page text |
 | Linked courses are checked again twice a day | Moved sessions update by themselves; the Windows version couldn't |
+| *Refresh* checks linked courses too (2026-12-31) | With a calendar it skipped them, and counted only the calendar's classes. At most once a minute (`BY_HAND`), to spare the study guide |
+| The settings page has a message after *Refresh* only for what changed (2026-12-31) | Asked for: the green bar with a number came every time and said nothing. Without changes the button says *Up to date* for a moment |
 | The program is in `core/`, beside the things that show its answers (since 2026-12-28) | It was in `linux/`, which looked as if the phone and the key had their own. A Windows version would use it too |
 | The phone app runs the same Rust program | No second timetable code to keep right |
 | On the phone, a tap opens the details of a class in a sheet from below (3.3) | The same marks and hiding as on the computer, without filling the list with buttons |

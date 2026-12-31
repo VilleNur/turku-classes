@@ -220,6 +220,7 @@ fn run(o: &Opts) -> Result<(), String> {
         "help" => println!("{HELP}"),
         "version" => println!("todayclasses {}", env!("CARGO_PKG_VERSION")),
         "refresh" => {
+            let started = Utc::now().timestamp();
             let cfg = Config::load(&p)?;
             if cfg.calendars.is_empty() {
                 return refresh_added(o, &p, &cfg);
@@ -227,13 +228,19 @@ fn run(o: &Opts) -> Result<(), String> {
             let tz = store::pick_tz(o.tz.as_deref(), &cfg)?;
             let caches = store::refresh(&p, &cfg, tz, true);
             let st = store::overall(&cfg, &caches);
-            let sessions: usize = caches.iter().map(|c| c.occurrences.len()).sum();
+            refresh_links(&p, &cfg, started, tz, true);
+            let added = added::load(&p);
+            let sessions = caches.iter().map(|c| c.occurrences.len()).sum::<usize>() + added.iter().map(|c| c.remaining(started)).sum::<usize>();
+            let course_error = course_problem(&added);
             if o.json {
-                println!("{}", json!({ "ok": st.last_error.is_none(), "status": st, "sessions": sessions }));
+                println!("{}", json!({ "ok": st.last_error.is_none(), "status": st, "sessions": sessions, "course_error": course_error, "changes": changes::since(&p, started) }));
             } else if let Some(e) = st.last_error {
                 return Err(e);
             } else {
-                println!("Timetable updated: {} in the next 200 days.", changes::count(sessions));
+                println!("Timetable updated: {} to come.", changes::count(sessions));
+                if let Some(e) = course_error {
+                    println!("{e}.");
+                }
                 if let Some(w) = st.warning {
                     println!("{w}.");
                 } else if st.skipped_events > 0 {
@@ -854,6 +861,11 @@ fn cmd_changes(o: &Opts, p: &Paths) -> Result<(), String> {
     Ok(())
 }
 
+/// The first added course that couldn't be checked, and why.
+fn course_problem(courses: &[added::AddedCourse]) -> Option<String> {
+    courses.iter().find_map(|c| c.check_error.as_ref().map(|e| format!("{}: {e}", c.title)))
+}
+
 /// Refreshes by hand when there is no calendar: the courses from a study guide are checked again.
 fn refresh_added(o: &Opts, p: &Paths, cfg: &Config) -> Result<(), String> {
     let courses = added::load(p);
@@ -866,11 +878,11 @@ fn refresh_added(o: &Opts, p: &Paths, cfg: &Config) -> Result<(), String> {
     let now = Utc::now().timestamp();
     refresh_links(p, cfg, now, store::pick_tz(o.tz.as_deref(), cfg)?, true);
     let courses = added::load(p);
-    if let Some((c, e)) = courses.iter().find_map(|c| c.check_error.as_ref().map(|e| (c, e))) {
-        return Err(format!("{}: {e}", c.title));
+    if let Some(e) = course_problem(&courses) {
+        return Err(e);
     }
     let left: usize = courses.iter().map(|c| c.remaining(now)).sum();
-    if o.json { println!("{}", json!({ "ok": true, "sessions": left })) } else { println!("Courses checked: {} to come.", changes::count(left)) }
+    if o.json { println!("{}", json!({ "ok": true, "sessions": left, "changes": changes::since(p, now) })) } else { println!("Courses checked: {} to come.", changes::count(left)) }
     Ok(())
 }
 
@@ -878,7 +890,7 @@ fn refresh_added(o: &Opts, p: &Paths, cfg: &Config) -> Result<(), String> {
 fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz, force: bool) {
     let due: Vec<added::AddedCourse> = added::load(p)
         .into_iter()
-        .filter(|c| c.source == "link" && c.link.is_some() && (force || now - c.checked >= added::LINK_RECHECK))
+        .filter(|c| c.source == "link" && c.link.is_some() && now - c.checked >= if force { added::BY_HAND } else { added::LINK_RECHECK })
         .collect();
     if due.is_empty() {
         return;

@@ -102,7 +102,7 @@ Settings > Timetable > **Add course…** offers two ways. Every Turku Classes wi
   [University of Turku](https://opas.peppi.utu.fi) or [Åbo Akademi](https://studiehandboken.abo.fi) study guide
   and click *Find*. Choose the one you attend (code, dates, classes and teachers are shown),
   optionally give it a shorter name, then click *Add*. Unlike 1.20, linked courses are re-checked
-  against the study guide twice a day, so moved classes update by themselves. If a page has
+  against the study guide twice a day and when you press *Refresh*, so moved classes update by themselves. If a page has
   no class times but links to the same course at the other university, that link is followed.
   Search and list pages do not work; open the course itself.
 - **Paste timetable:** a course name and one class per line, e.g.

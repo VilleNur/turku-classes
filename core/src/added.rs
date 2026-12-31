@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
 pub const LINK_RECHECK: i64 = 12 * 3600;
+/// By hand it can be sooner, but pressing Refresh many times in a row doesn't load the study guide each time.
+pub const BY_HAND: i64 = 60;
 const MAX_LINES: usize = 1000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
