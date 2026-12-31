@@ -171,7 +171,7 @@ to see your day whenever a terminal opens.
   calendar can't be read, the others are updated and an orange line says that something may be missing. A calendar that
   was cut off counts as failed. One that suddenly has no classes is believed after
   a day, or at once when you refresh by hand.
-- Without a calendar, a refresh by hand checks the courses added by link again.
+- A refresh by hand also checks the courses added by link again.
 - Error messages say what went wrong (HTTP status, offline, certificate, timeout,
   or a web page instead of a calendar) and never include your link.
 - Titles and rooms decode HTML entities (`&amp;` → `&`).
