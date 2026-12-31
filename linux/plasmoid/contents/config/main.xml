@@ -28,6 +28,10 @@
     <entry name="badgeMinutes" type="Int">
       <default>60</default>
     </entry>
+    <entry name="showTooltip" type="Bool">
+      <label>Show the next classes in a box when the mouse is over the icon</label>
+      <default>true</default>
+    </entry>
   </group>
   <group name="Appearance">
     <entry name="view" type="String">

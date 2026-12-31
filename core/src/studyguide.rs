@@ -116,7 +116,10 @@ fn get_json(link: &CourseLink, path: &str, period: &str) -> Result<Value, String
             ureq::Error::StatusCode(404) => "the study guide does not know this course (HTTP 404)".to_string(),
             ureq::Error::StatusCode(c) => format!("the study guide answered HTTP {c}"),
             ureq::Error::Timeout(_) => "the study guide did not answer in time".into(),
-            ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => format!("cannot reach {}: offline?", link.host),
+            ureq::Error::HostNotFound => "no internet connection".into(),
+            ureq::Error::Io(io) if store::name_not_found(&io) => "no internet connection".into(),
+            ureq::Error::ConnectionFailed => format!("cannot connect to {}", link.host),
+            ureq::Error::Io(io) => store::network_error(&io, &link.host),
             other => format!("download failed: {other}"),
         })?;
     let bytes = resp
@@ -299,14 +302,14 @@ pub fn choose<'a>(offs: &'a [Offering], choice: Option<&str>) -> Result<&'a Offe
             .ok_or_else(|| format!("no offering \"{c}\" on this course page")),
         None if usable.len() == 1 => Ok(usable[0]),
         None if usable.is_empty() => Err(if offs.iter().any(|o| !o.sessions.is_empty()) {
-            "all published sessions of this course are already over".into()
+            "all published classes of this course are already over".into()
         } else {
-            "no published teaching sessions were found. Course start and end dates alone are not class times; paste the timetable instead".into()
+            "no published classes were found. Course start and end dates alone are not class times; paste the timetable instead".into()
         }),
         None => Err(format!(
-            "this course has {} offerings with upcoming sessions; choose one with --offering:\n{}",
+            "this course has {} offerings with classes to come; choose one with --offering:\n{}",
             usable.len(),
-            usable.iter().map(|o| format!("  {}  {} ({} sessions)", o.code, o.name, o.upcoming)).collect::<Vec<_>>().join("\n")
+            usable.iter().map(|o| format!("  {}  {} ({})", o.code, o.name, crate::changes::count(o.upcoming))).collect::<Vec<_>>().join("\n")
         )),
     }
 }

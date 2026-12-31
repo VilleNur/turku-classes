@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use crate::marks::{Mark, Marks};
-use crate::rooms;
+use crate::{names, rooms};
 
 pub const MAX_DAYS: usize = 5;
 
@@ -83,7 +83,7 @@ pub struct Day {
     pub weekday: String,
     /// "Today", "Tomorrow" or the weekday name.
     pub label: String,
-    /// "Today · 15.12.2026"; from a week ahead "Friday · 15.01.2027 · in 19 days"
+    /// "Today · 15.12.2026"; from a week ahead "Friday · 15.1.2027 · in 19 days"
     pub heading: String,
     /// Calendar days from today.
     pub days_away: i64,
@@ -97,6 +97,8 @@ pub struct Day {
 pub struct Slot {
     #[serde(flatten)]
     pub item: Item,
+    /// The title without the course code, as the boxes are small.
+    pub name: String,
     pub from_min: u32,
     pub to_min: u32,
 }
@@ -268,7 +270,7 @@ pub fn build_days(sources: &[Source], only_mine: bool, all: bool, now: DateTime<
             let label = label(date, today);
             Day {
                 date: date.format("%Y-%m-%d").to_string(),
-                heading: format!("{label} · {}{}", date.format("%d.%m.%Y"), if far { format!(" · in {days_away} days") } else { String::new() }),
+                heading: format!("{label} · {}{}", date.format("%-d.%-m.%Y"), if far { format!(" · in {days_away} days") } else { String::new() }),
                 days_away,
                 far,
                 weekday: weekday(date),
@@ -335,6 +337,8 @@ pub fn build_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz,
             Ordering::Greater => 1440,
         }
     };
+    let titles: BTreeSet<&str> = sources.iter().flat_map(|s| &s.occurrences).map(|o| o.title.as_str()).collect();
+    let short = names::short(&titles);
     let days = by_day.into_iter().map(|(date, mut items)| {
         sort(&mut items);
         ScheduleDay {
@@ -343,7 +347,7 @@ pub fn build_schedule(sources: &[Source], all: bool, now: DateTime<Utc>, tz: Tz,
             label: label(date, today),
             days_away: (date - today).num_days(),
             weekend: matches!(date.weekday(), Weekday::Sat | Weekday::Sun),
-            items: items.into_iter().map(|i| Slot { from_min: minute(i.start_ts, date), to_min: minute(i.end_ts, date), item: i }).collect(),
+            items: items.into_iter().map(|i| Slot { name: short[i.title.as_str()].clone(), from_min: minute(i.start_ts, date), to_min: minute(i.end_ts, date), item: i }).collect(),
         }
     });
     let day = |d: NaiveDate| Later { date: d.format("%Y-%m-%d").to_string(), weekday: weekday(d), days_away: (d - today).num_days() };
@@ -525,7 +529,7 @@ mod tests {
         let days = build_days(&[source("1", true, "", occs)], false, false, now, tz, 5);
         assert_eq!((days[0].far, days[0].heading.as_str()), (false, "Thursday · 24.12.2026"));
         assert_eq!((days[1].far, days[1].heading.as_str()), (true, "Friday · 25.12.2026 · in 7 days"));
-        assert_eq!((days[2].days_away, days[2].heading.as_str()), (28, "Friday · 15.01.2027 · in 28 days"));
+        assert_eq!((days[2].days_away, days[2].heading.as_str()), (28, "Friday · 15.1.2027 · in 28 days"));
         assert_eq!(days[2].label, "Friday"); // the Stream Deck key adds the date itself
     }
 
@@ -571,7 +575,7 @@ mod tests {
             timed("Until midnight", "2026-12-20 20:00", "2026-12-21 00:00"),
             timed("Hidden", "2026-12-23 08:00", "2026-12-23 10:00"),
             Occurrence { cancelled: true, ..timed("Cancelled", "2026-12-28 08:00", "2026-12-28 10:00") },
-            timed("Far", "2027-01-15 10:15", "2027-01-15 12:00"),
+            timed("Far FARR1234-3001", "2027-01-15 10:15", "2027-01-15 12:00"),
             fair,
         ];
         let sources = [Source { hidden: ["Hidden".to_string()].into(), ..source("1", true, "", occs) }];
@@ -603,7 +607,8 @@ mod tests {
 
         let s = build_schedule(&sources, false, now, tz, 30, 1);
         assert_eq!((s.days.len(), s.days[0].date.as_str(), s.days[0].items.len(), s.later.is_none()), (1, "2027-01-15", 1, true));
-        assert_eq!(serde_json::to_value(&s).unwrap()["days"][0]["items"][0]["title"], "Far");
+        assert_eq!(serde_json::to_value(&s).unwrap()["days"][0]["items"][0]["title"], "Far FARR1234-3001");
+        assert_eq!(s.days[0].items[0].name, "Far");
     }
 
     #[test]

@@ -20,6 +20,11 @@ class RemindersTest {
     }
 
     @Test
+    fun anOldTimetableSaysSo() {
+        assertEquals(listOf(false, false, true), listOf(null, t - 24 * 3600, t - 24 * 3600 - 1).map { Updates.old(it, t) })
+    }
+
+    @Test
     fun theNextAlarmFollowsTheLeadTime() {
         val list = listOf(item("B", t + 3600), item("A", t), item("Off", t - 1800, cancelled = true))
         assertEquals(t - 600, Reminders.next(list, t - 5000, 10))

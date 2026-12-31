@@ -9,6 +9,8 @@ Item {
 
     required property var item
     property real zoom: 1
+    // Without the course code, where the program has left it out.
+    readonly property string name: item.name || item.title
     property bool showTime: false   // the time first, where no hours are beside the class
     signal opened()
 
@@ -78,7 +80,7 @@ Item {
 
         PlasmaComponents3.Label {
             width: parent.width
-            text: (block.item.important ? "★ " : "") + block.item.title
+            text: (block.item.important ? "★ " : "") + block.name
             textFormat: Text.PlainText
             font.pointSize: metrics.font.pointSize
             font.bold: true

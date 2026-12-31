@@ -156,9 +156,9 @@ ColumnLayout {
             explanation: {
                 const l = week.schedule ? week.schedule.later : null;
                 if (!l)
-                    return i18n("Nothing after them either.");
+                    return i18n("No later classes either.");
                 const day = l.weekday + " " + Tools.shortDate(l.date);
-                return l.days_away === 1 ? i18n("Next: %1, tomorrow.", day) : i18n("Next: %1, in %2 days.", day, l.days_away);
+                return l.days_away === 1 ? i18n("Next class: %1 (tomorrow)", day) : i18n("Next class: %1 (in %2 days)", day, l.days_away);
             }
             helpfulAction: week.schedule && week.schedule.later ? showLater : null
         }

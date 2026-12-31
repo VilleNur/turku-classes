@@ -46,8 +46,7 @@ internal fun ClassDetails(day: String, i: Item, several: Boolean, close: () -> U
         "Changed in the last week" to i.change,
         "Day" to day,
         "Time" to if (i.allDay) "All day" else "${i.start}–${i.end}",
-        "Room" to i.room,
-        "Place" to if (i.location != i.room) i.location else "",
+        "Room" to i.location,
         "Calendar" to if (several) i.calendars.joinToString(" + ") else "",
         "Description" to i.description,
     ).filter { it.second.isNotBlank() }

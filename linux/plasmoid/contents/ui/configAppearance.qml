@@ -26,6 +26,7 @@ KCM.SimpleKCM {
     property alias cfg_roomOwnLine: ownLineCheck.checked
     property alias cfg_showBadge: badgeCheck.checked
     property alias cfg_badgeMinutes: badgeSpin.value
+    property alias cfg_showTooltip: tooltipCheck.checked
 
     // A widget on the desktop has no icon and no pop-up.
     readonly property bool onDesktop: Plasmoid.formFactor === PlasmaCore.Types.Planar
@@ -209,6 +210,13 @@ KCM.SimpleKCM {
             to: 720
             stepSize: 5
             editable: true
+        }
+
+        QQC2.CheckBox {
+            id: tooltipCheck
+            visible: !page.onDesktop
+            Kirigami.FormData.label: i18n("When the mouse is over the icon:")
+            text: i18n("Show a box with the next classes")
         }
 
         QQC2.CheckBox {

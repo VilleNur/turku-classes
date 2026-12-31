@@ -14,8 +14,19 @@ TestCase {
 
     function test_hiddenWhen() {
         const h = { weekday: "Friday", date: "2027-01-15", start: "10:15", end: "12:00", all_day: false, room: "R1" };
-        compare(Tools.hiddenWhen(h, "All day"), "Friday 15.01.2027 · 10:15–12:00 · R1");
-        compare(Tools.hiddenWhen(Object.assign({}, h, { all_day: true, room: "" }), "All day"), "Friday 15.01.2027 · All day");
+        compare(Tools.hiddenWhen(h, "All day"), "Friday 15.1.2027 · 10:15–12:00 · R1");
+        compare(Tools.hiddenWhen(Object.assign({}, h, { all_day: true, room: "" }), "All day"), "Friday 15.1.2027 · All day");
+    }
+
+    function test_dates() {
+        compare([Tools.shortDate("2027-01-05"), Tools.longDate("2027-01-05"), Tools.longDate("2026-12-31")], ["5.1.", "5.1.2027", "31.12.2026"]);
+        compare(Tools.date(new Date(2027, 0, 5, 12).getTime() / 1000), "5.1.2027");
+        compare(Tools.when(new Date(2025, 0, 5, 9, 3).getTime() / 1000), "5.1. 09:03");
+    }
+
+    // Never more time than there is.
+    function test_badge() {
+        compare([30, 59 * 60, 3600, 5400, 7199 - 60, 7200].map(Tools.badge), ["1m", "59m", "1h", "1h", "1h", "2h"]);
     }
 
     function test_weekends() {

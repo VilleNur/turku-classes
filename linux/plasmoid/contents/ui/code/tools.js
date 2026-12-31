@@ -25,7 +25,7 @@ function plain(s) {
 // Parses the helper's output; returns {data} or {error}.
 function parse(code, stdout, stderr) {
     if (code === 127) {
-        return { error: "The todayclasses program was not found. Run install.sh, or set its path in the Timetable settings." };
+        return { error: "The todayclasses program was not found. Run install.sh to install it." };
     }
     try {
         const data = JSON.parse(stdout);
@@ -62,11 +62,11 @@ function clock(ts) {
     return pad(d.getHours()) + ":" + pad(d.getMinutes());
 }
 
-// "19:23" today, "25.12. 19:23" on another day
+// "19:23" today, "5.1. 19:23" on another day
 function when(ts) {
     const d = new Date(ts * 1000);
     const today = d.toDateString() === new Date().toDateString();
-    return (today ? "" : pad(d.getDate()) + "." + pad(d.getMonth() + 1) + ". ") + clock(ts);
+    return (today ? "" : d.getDate() + "." + (d.getMonth() + 1) + ". ") + clock(ts);
 }
 
 // "in 25 min", "in 2 h 05 min"
@@ -77,22 +77,22 @@ function relative(secs) {
     return "in " + Math.floor(m / 60) + " h " + pad(m % 60) + " min";
 }
 
-// Short badge text: "25m", "3h"
+// Short badge text: "25m", "3h". Whole hours that are left: "2h" for 1 h 30 min would make one late.
 function badge(secs) {
     const m = Math.max(0, Math.ceil(secs / 60));
     if (m < 60) return m + "m";
-    return Math.round(m / 60) + "h";
+    return Math.floor(m / 60) + "h";
 }
 
-// "11.01.2027"
+// "11.1.2027"
 function date(ts) {
     const d = new Date(ts * 1000);
-    return pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear();
+    return d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear();
 }
 
-// "2027-01-15" -> "15.01."
+// "2027-01-05" -> "5.1."
 function shortDate(iso) {
-    const p = iso.split("-");
+    const p = iso.split("-").map(Number);
     return p[2] + "." + p[1] + ".";
 }
 
@@ -101,10 +101,9 @@ function styled(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
 }
 
-// "2027-01-15" -> "15.01.2027"
+// "2027-01-05" -> "5.1.2027"
 function longDate(iso) {
-    const p = iso.split("-");
-    return p[2] + "." + p[1] + "." + p[0];
+    return shortDate(iso) + iso.slice(0, 4);
 }
 
 // The days to draw in the week view. A weekend day without classes can be a thin line or left out;

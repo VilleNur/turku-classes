@@ -270,7 +270,7 @@ KCM.SimpleKCM {
                 implicitWidth: implicitHeight
             }
             QQC2.Button {
-                visible: page.calendars.length > 0
+                visible: page.calendars.length > 0 || page.courses.some(c => c.origin === "link")
                 text: i18n("Refresh")
                 icon.name: "view-refresh"
                 enabled: !page.working

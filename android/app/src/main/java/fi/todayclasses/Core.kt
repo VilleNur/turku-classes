@@ -44,16 +44,16 @@ data class HiddenEntry(
     val date: String, val weekday: String, val start: String, val end: String, val allDay: Boolean, val room: String,
 ) {
     val text: String get() {
-        val day = "$weekday ${date.split("-").reversed().joinToString(".")}"
+        val day = "$weekday ${Week.shortDate(date)}${date.take(4)}"
         return if (course) "Whole course · " + (if (sessions == 1) "1 class to come, on " else "$sessions classes to come, next on ") + day
         else listOf(day, if (allDay) "All day" else "$start–$end", room).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 }
-/** A class in the week view. [from] and [to] are minutes from midnight of its day. */
-data class Slot(val item: Item, val from: Int, val to: Int)
+/** A class in the week view. [from] and [to] are minutes from midnight of its day; [name] is the title without the course code. */
+data class Slot(val item: Item, val from: Int, val to: Int, val name: String = item.title)
 data class WeekDay(val date: String, val weekday: String, val label: String, val daysAway: Int, val weekend: Boolean, val slots: List<Slot>) {
     val name get() = if (daysAway == 0) "Today" else weekday.take(3)
-    /** "2027-01-15" as "15.01." */
+    /** "2027-01-05" as "5.1." */
     val shortDate get() = Week.shortDate(date)
     val heading get() = "$label · $shortDate${date.take(4)}"
 }
@@ -148,7 +148,7 @@ object Core {
                 s.getJSONArray("days").map { d ->
                     WeekDay(
                         d.getString("date"), d.getString("weekday"), d.getString("label"), d.getInt("days_away"), d.getBoolean("weekend"),
-                        d.getJSONArray("items").map { Slot(item(it), it.getInt("from_min"), it.getInt("to_min")) },
+                        d.getJSONArray("items").map { Slot(item(it), it.getInt("from_min"), it.getInt("to_min"), it.getString("name")) },
                     )
                 },
                 day(s.optJSONObject("next")),

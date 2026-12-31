@@ -169,7 +169,7 @@ pub fn parse_pasted(text: &str, tz: Tz) -> Result<Vec<Session>, String> {
         }
     }
     if out.is_empty() {
-        return Err("paste at least one teaching session, e.g. tis 01.09.2026 08:15-09:45 AUR-C104".into());
+        return Err("paste at least one class, e.g. tis 01.09.2026 08:15-09:45 AUR-C104".into());
     }
     out.sort_by_key(|s| s.start);
     Ok(out)

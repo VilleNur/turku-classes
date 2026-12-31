@@ -20,7 +20,7 @@ use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -136,7 +136,7 @@ impl Config {
                 }
                 Ok(cfg)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Config::default()),
             Err(e) => Err(format!("cannot read config.toml: {e}")),
         }
     }
@@ -355,7 +355,11 @@ pub fn http_agent() -> ureq::Agent {
 }
 
 fn read_file(path: &str) -> Result<Vec<u8>, String> {
-    let failed = |e| format!("cannot read the calendar file: {e}");
+    let failed = |e: std::io::Error| match e.kind() {
+        ErrorKind::NotFound => "the calendar file was not found".to_string(),
+        ErrorKind::PermissionDenied => "no permission to read the calendar file".into(),
+        _ => format!("cannot read the calendar file: {e}"),
+    };
     // Before opening it: a pipe or device could wait forever.
     if !fs::metadata(path).map_err(failed)?.is_file() {
         return Err("cannot read the calendar file: it is not an ordinary file".into());
@@ -386,6 +390,23 @@ fn redact(text: &str, url: &str) -> String {
     out.join(" ")
 }
 
+/// Whether an address could not be looked up. Rust has no kind of its own for this, only the system's text.
+pub fn name_not_found(e: &std::io::Error) -> bool {
+    e.to_string().contains("failed to lookup address")
+}
+
+/// What went wrong with the network, in plain words.
+pub fn network_error(e: &std::io::Error, host: &str) -> String {
+    match e.kind() {
+        _ if name_not_found(e) => "no internet connection, or the address is wrong".into(),
+        ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown => "no internet connection".into(),
+        ErrorKind::ConnectionRefused | ErrorKind::HostUnreachable => format!("cannot connect to {host}"),
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => format!("{host} did not answer in time"),
+        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof => format!("the connection to {host} was cut off"),
+        _ => format!("network error: {e}"),
+    }
+}
+
 fn download(link: &str) -> Result<Vec<u8>, String> {
     let url = &normalize_url(link);
     if let Some(path) = url.strip_prefix("file://") {
@@ -414,11 +435,11 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
             ureq::Error::StatusCode(404) => "the calendar link was not found (HTTP 404)".into(),
             ureq::Error::StatusCode(c) => format!("the calendar server answered HTTP {c}"),
             ureq::Error::Timeout(_) => "the calendar server did not answer in time".into(),
-            ureq::Error::HostNotFound => format!("cannot find {host}: offline?"),
-            ureq::Error::ConnectionFailed => format!("cannot connect to {host}: offline?"),
+            ureq::Error::HostNotFound => "no internet connection, or the address is wrong".into(),
+            ureq::Error::ConnectionFailed => format!("cannot connect to {host}"),
             ureq::Error::BadUri(_) | ureq::Error::Http(_) => "the subscription link is not a valid address".into(),
             ureq::Error::RequireHttpsOnly(_) => "the calendar server sent the program on to an address without encryption (http://), which is not used".into(),
-            ureq::Error::Io(io) => format!("network error: {}", redact(&io.to_string(), url)),
+            ureq::Error::Io(io) => redact(&network_error(&io, &host), url),
             other => {
                 let s = redact(&other.to_string(), url);
                 if s.to_ascii_lowercase().contains("certificate") {
@@ -651,6 +672,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn network_errors_are_plain() {
+        let told = |e: std::io::Error| network_error(&e, "example.org");
+        for text in ["Name or service not known", "No address associated with hostname"] {
+            assert_eq!(told(std::io::Error::other(format!("failed to lookup address information: {text}"))), "no internet connection, or the address is wrong");
+        }
+        assert_eq!(told(ErrorKind::ConnectionRefused.into()), "cannot connect to example.org");
+        assert_eq!(told(ErrorKind::TimedOut.into()), "example.org did not answer in time");
+        assert_eq!(redact(&told(ErrorKind::ConnectionReset.into()), "https://example.org/secret/abc.ics"), "the connection to example.org was cut off");
+        assert_eq!(read_file("/missing/a.ics").unwrap_err(), "the calendar file was not found");
+    }
+
+    #[test]
     fn a_bad_calendar_never_replaces_the_timetable() {
         let dir = std::env::temp_dir().join(format!("todayclasses-test-{}", std::process::id()));
         let p = Paths { config: dir.clone(), data: dir.clone(), cache: dir.join("cache") };
@@ -774,7 +807,7 @@ mod tests {
         let all = refresh(&p, &cfg, Tz::UTC, true);
         assert_eq!(titles(&all), ["a", "b"]);
         assert!(all[0].status.last_error.is_none());
-        assert!(overall(&cfg, &all).last_error.unwrap().starts_with("local file 2: cannot read"));
+        assert!(overall(&cfg, &all).last_error.unwrap().starts_with("local file 2: the calendar file was not found"));
         fs::remove_dir_all(&dir).unwrap();
     }
 

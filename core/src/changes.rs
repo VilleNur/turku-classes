@@ -65,7 +65,7 @@ struct Slot {
 
 impl Slot {
     fn day(&self, tz: Tz) -> String {
-        at(self.start, tz).format("%a %d.%m.").to_string()
+        at(self.start, tz).format("%a %-d.%-m.").to_string()
     }
     fn hours(&self, tz: Tz) -> String {
         if self.all_day { "all day".into() } else { format!("{}–{}", at(self.start, tz).format("%H:%M"), at(self.end, tz).format("%H:%M")) }
@@ -154,7 +154,7 @@ fn course_lines(mut old: Vec<Slot>, mut new: Vec<Slot>, tz: Tz) -> (Vec<String>,
     (out.into_iter().map(|(_, l, _)| l).collect(), classes)
 }
 
-fn count(n: usize) -> String {
+pub fn count(n: usize) -> String {
     if n == 1 { "1 class".into() } else { format!("{n} classes") }
 }
 
@@ -304,15 +304,15 @@ mod tests {
             assert_eq!((d.len(), d[0].0.as_str(), d[0].1.len()), (1, "Timetable changed: Algebra", 1));
             d.remove(0).1.remove(0)
         };
-        assert_eq!(one(a("2027-01-15", "12:15", "14:00", "R1")), "Moved: Fri 15.01. 10:15–12:00 → 12:15–14:00");
-        assert_eq!(one(a("2027-01-18", "10:15", "12:00", "R2")), "Moved: Fri 15.01. 10:15–12:00 → Mon 18.01. 10:15–12:00 · R2");
-        assert_eq!(one(a("2027-01-15", "10:15", "13:00", "R1")), "Moved: Fri 15.01. 10:15–12:00 → 10:15–13:00");
-        assert_eq!(one(a("2027-01-15", "10:15", "12:00", "R2")), "Room: Fri 15.01. 10:15–12:00, R1 → R2");
-        assert_eq!(one(Occurrence { cancelled: true, ..old[0].clone() }), "Cancelled: Fri 15.01. 10:15–12:00 · R1");
-        assert_eq!(diff(&old, &old[1..])[0].1, ["Removed: Fri 15.01. 10:15–12:00 · R1"]);
-        assert_eq!(diff(&old[1..], &old)[0].1, ["New: Fri 15.01. 10:15–12:00 · R1"]);
-        assert_eq!(diff(&old, &[]), [("Course removed: Algebra".to_string(), vec!["4 classes gone, the next was Fri 15.01. 10:15–12:00".to_string()])]);
-        assert_eq!(diff(&[], &old)[0], ("New course: Algebra".to_string(), vec!["4 classes, the first is Fri 15.01. 10:15–12:00 · R1".to_string()]));
+        assert_eq!(one(a("2027-01-15", "12:15", "14:00", "R1")), "Moved: Fri 15.1. 10:15–12:00 → 12:15–14:00");
+        assert_eq!(one(a("2027-01-18", "10:15", "12:00", "R2")), "Moved: Fri 15.1. 10:15–12:00 → Mon 18.1. 10:15–12:00 · R2");
+        assert_eq!(one(a("2027-01-15", "10:15", "13:00", "R1")), "Moved: Fri 15.1. 10:15–12:00 → 10:15–13:00");
+        assert_eq!(one(a("2027-01-15", "10:15", "12:00", "R2")), "Room: Fri 15.1. 10:15–12:00, R1 → R2");
+        assert_eq!(one(Occurrence { cancelled: true, ..old[0].clone() }), "Cancelled: Fri 15.1. 10:15–12:00 · R1");
+        assert_eq!(diff(&old, &old[1..])[0].1, ["Removed: Fri 15.1. 10:15–12:00 · R1"]);
+        assert_eq!(diff(&old[1..], &old)[0].1, ["New: Fri 15.1. 10:15–12:00 · R1"]);
+        assert_eq!(diff(&old, &[]), [("Course removed: Algebra".to_string(), vec!["4 classes gone, the next was Fri 15.1. 10:15–12:00".to_string()])]);
+        assert_eq!(diff(&[], &old)[0], ("New course: Algebra".to_string(), vec!["4 classes, the first is Fri 15.1. 10:15–12:00 · R1".to_string()]));
         let renamed: Vec<_> = old.iter().map(|o| Occurrence { title: "Linear algebra".into(), ..o.clone() }).collect();
         assert_eq!(diff(&old, &renamed), [("Course renamed: Linear algebra".to_string(), vec!["Before: Algebra".to_string()])]);
     }

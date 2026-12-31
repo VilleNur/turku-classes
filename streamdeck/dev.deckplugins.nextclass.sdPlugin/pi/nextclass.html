@@ -15,7 +15,7 @@
 	<div data-on="key">
 	<div class="row"><label for="press">Press</label><select data-option id="press"><option value="switch">Switch between class and day</option><option value="classes">Go through the following classes</option><option value="none">Do nothing</option></select></div>
 	<div class="row"><label for="keyHold">Hold</label><select data-option id="keyHold"><option value="day">Next day that has classes</option><option value="first">Back to the first view</option><option value="refresh">Refresh the timetable</option><option value="none">Do nothing</option></select></div>
-	<div class="row"><label for="returnAfter">Back to first view</label><select data-option id="returnAfter"><option value="20">After 20 seconds</option><option value="5">After 5 seconds</option><option value="10">After 10 seconds</option><option value="30">After 30 seconds</option><option value="60">After 1 minute</option><option value="120">After 2 minutes</option><option value="0">Only with the key</option></select></div>
+	<div class="row" data-if="press!=none|keyHold=day"><label for="returnAfter">Back to first view</label><select data-option id="returnAfter"><option value="20">After 20 seconds</option><option value="5">After 5 seconds</option><option value="10">After 10 seconds</option><option value="30">After 30 seconds</option><option value="60">After 1 minute</option><option value="120">After 2 minutes</option><option value="0">Only with the key</option></select></div>
 	</div>
 	<div data-on="dial">
 	<p class="muted">Turn the dial to go through the classes. Press it or tap the strip for the next class again; press once more to refresh.</p>
@@ -61,8 +61,11 @@ function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionIn
 	// Rows for a key or a dial only, and those that another choice makes useless.
 	const arrange = () => {
 		for (const el of document.querySelectorAll("[data-on], [data-if]")) {
-			const [id, value] = (el.dataset.if || "").split("=");
-			const chosen = !id || (value ? $(id).value === value : $(id).checked);
+			// "tick", "id=value" or "id!=value"; with "|" one of them is enough.
+			const chosen = !el.dataset.if || el.dataset.if.split("|").some((rule) => {
+				const [, id, not, value] = rule.match(/^(\w+)(!?)(?:=(\w+))?$/);
+				return value ? ($(id).value === value) === !not : $(id).checked;
+			});
 			el.hidden = !chosen || (el.dataset.on !== undefined && dial !== (el.dataset.on === "dial"));
 		}
 	};

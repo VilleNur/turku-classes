@@ -21,6 +21,9 @@ import java.util.concurrent.TimeUnit
 
 /** Keeps the widget right: a download every 30 minutes, a redraw when a class starts or ends and at midnight, and the reminders. */
 object Updates {
+    /** Whether the timetable is so old that the widget should say so. */
+    fun old(lastSuccess: Long?, now: Long) = lastSuccess != null && now - lastSuccess > 24 * 3600
+
     fun schedule(ctx: Context) {
         val work = PeriodicWorkRequestBuilder<RefreshWorker>(30, TimeUnit.MINUTES)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

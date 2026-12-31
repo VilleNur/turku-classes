@@ -4,6 +4,7 @@ mod calendars;
 mod changes;
 mod ics;
 mod marks;
+mod names;
 mod reminders;
 mod rooms;
 mod store;
@@ -221,7 +222,7 @@ fn run(o: &Opts) -> Result<(), String> {
         "refresh" => {
             let cfg = Config::load(&p)?;
             if cfg.calendars.is_empty() {
-                return Err("no calendar link yet; add one with: todayclasses set-url".into());
+                return refresh_added(o, &p, &cfg);
             }
             let tz = store::pick_tz(o.tz.as_deref(), &cfg)?;
             let caches = store::refresh(&p, &cfg, tz, true);
@@ -232,7 +233,7 @@ fn run(o: &Opts) -> Result<(), String> {
             } else if let Some(e) = st.last_error {
                 return Err(e);
             } else {
-                println!("Timetable updated: {sessions} sessions in the next 200 days.");
+                println!("Timetable updated: {} in the next 200 days.", changes::count(sessions));
                 if let Some(w) = st.warning {
                     println!("{w}.");
                 } else if st.skipped_events > 0 {
@@ -375,7 +376,7 @@ fn say_saved(o: &Opts, c: &Calendar, cache: Option<&Cache>) {
     if o.json {
         println!("{}", json!({ "ok": true, "id": c.id, "name": c.name, "sessions": sessions }));
     } else {
-        println!("Saved {}{}", c.name, sessions.map_or(".".into(), |n| format!(": {n} sessions in the next 200 days.")));
+        println!("Saved {}{}", c.name, sessions.map_or(".".into(), |n| format!(": {} in the next 200 days.", changes::count(n))));
     }
 }
 
@@ -470,7 +471,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
     let caches = if online { store::refresh(p, &cfg, tz, false) } else { store::load_all(p, &cfg) };
     let status = store::overall(&cfg, &caches);
     let added_list = if online {
-        refresh_links(p, &cfg, now.timestamp(), tz);
+        refresh_links(p, &cfg, now.timestamp(), tz, false);
         added::prune(p, now.timestamp())
     } else {
         added::load(p)
@@ -565,7 +566,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
     match o.cmd.as_str() {
         "status" => {
             println!("Time zone:  {}", tz.name());
-            let fmt = |t: Option<i64>| t.map(|t| ics::at(t, tz).format("%d.%m.%Y %H:%M").to_string()).unwrap_or_else(|| "never".into());
+            let fmt = |t: Option<i64>| t.map(|t| ics::at(t, tz).format("%-d.%-m.%Y %H:%M").to_string()).unwrap_or_else(|| "never".into());
             if cfg.calendars.is_empty() {
                 println!("Calendars:  none yet (todayclasses set-url)");
             }
@@ -650,7 +651,7 @@ fn read_stdin_or(text: &Option<String>, hint: &str) -> Result<String, String> {
 }
 
 fn fmt_day(ts: i64) -> String {
-    ics::at(ts, store::system_tz()).format("%d.%m.%Y").to_string()
+    ics::at(ts, store::system_tz()).format("%-d.%-m.%Y").to_string()
 }
 
 fn added_summary(a: &added::AddedCourse, now: i64) -> serde_json::Value {
@@ -672,7 +673,7 @@ fn cmd_paste(o: &Opts, p: &Paths) -> Result<(), String> {
     if title.is_empty() {
         return Err("give the course name: todayclasses paste <NAME> < timetable.txt".into());
     }
-    let text = read_stdin_or(&o.text, "Paste one session per line, then press Ctrl+D:")?;
+    let text = read_stdin_or(&o.text, "Paste one class per line, then press Ctrl+D:")?;
     let cfg = Config::load(p)?;
     let tz = store::pick_tz(o.tz.as_deref(), &cfg)?;
     let sessions = added::parse_pasted(&text, tz)?;
@@ -680,7 +681,7 @@ fn cmd_paste(o: &Opts, p: &Paths) -> Result<(), String> {
     let total = sessions.len();
     let upcoming = sessions.iter().filter(|s| s.end > now).count();
     if upcoming == 0 {
-        return Err("all of these sessions are already over".into());
+        return Err("all of these classes are already over".into());
     }
     let id = added::short_id("p", &title);
     let replaced = added::modify(p, now, |list| {
@@ -705,7 +706,7 @@ fn cmd_paste(o: &Opts, p: &Paths) -> Result<(), String> {
     if o.json {
         println!("{}", json!({ "ok": true, "id": id, "title": title, "sessions": total, "upcoming": upcoming, "replaced": replaced }));
     } else {
-        println!("{} {title}: {total} sessions, {upcoming} still to come.", if replaced { "Replaced" } else { "Added" });
+        println!("{} {title}: {}, {upcoming} still to come.", if replaced { "Replaced" } else { "Added" }, changes::count(total));
     }
     Ok(())
 }
@@ -728,10 +729,10 @@ fn cmd_offerings(o: &Opts) -> Result<(), String> {
     for x in offs {
         let when = match (x.first, x.last) {
             (Some(a), Some(b)) => format!("{} – {}", fmt_day(a), fmt_day(b)),
-            _ => "no published sessions".into(),
+            _ => "no published classes".into(),
         };
         println!("{:<16} {}  [{}]", x.code, x.name, x.university);
-        println!("{:<16} {} sessions to come · {when}", "", x.upcoming);
+        println!("{:<16} {} to come · {when}", "", changes::count(x.upcoming));
     }
     if offs.iter().filter(|x| x.upcoming > 0).count() > 1 {
         println!("\nAdd one with: todayclasses add-link '{link}' --offering CODE");
@@ -747,7 +748,7 @@ fn cmd_add_link(o: &Opts, p: &Paths) -> Result<(), String> {
         None => e,
     })?;
     if x.upcoming == 0 {
-        return Err(format!("{} has no upcoming sessions", x.code));
+        return Err(format!("{} has no classes to come", x.code));
     }
     let now = Utc::now().timestamp();
     let title = o.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| x.course.clone());
@@ -773,7 +774,7 @@ fn cmd_add_link(o: &Opts, p: &Paths) -> Result<(), String> {
     if o.json {
         println!("{}", json!({ "ok": true, "id": id, "title": title, "sessions": x.sessions.len(), "upcoming": x.upcoming }));
     } else {
-        println!("Added {title} ({}, {}): {} sessions to come.", x.code, x.university, x.upcoming);
+        println!("Added {title} ({}, {}): {} to come.", x.code, x.university, changes::count(x.upcoming));
     }
     Ok(())
 }
@@ -852,17 +853,37 @@ fn cmd_changes(o: &Opts, p: &Paths) -> Result<(), String> {
     Ok(())
 }
 
-/// Re-reads linked courses from the study guide, at most twice a day each.
-fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz) {
+/// Refreshes by hand when there is no calendar: the courses from a study guide are checked again.
+fn refresh_added(o: &Opts, p: &Paths, cfg: &Config) -> Result<(), String> {
+    let courses = added::load(p);
+    if courses.is_empty() {
+        return Err("there is no calendar or course to refresh yet".into());
+    }
+    if !courses.iter().any(|c| c.source == "link") {
+        return Err("nothing to refresh: pasted courses stay as they were pasted".into());
+    }
+    let now = Utc::now().timestamp();
+    refresh_links(p, cfg, now, store::pick_tz(o.tz.as_deref(), cfg)?, true);
+    let courses = added::load(p);
+    if let Some((c, e)) = courses.iter().find_map(|c| c.check_error.as_ref().map(|e| (c, e))) {
+        return Err(format!("{}: {e}", c.title));
+    }
+    let left: usize = courses.iter().map(|c| c.remaining(now)).sum();
+    if o.json { println!("{}", json!({ "ok": true, "sessions": left })) } else { println!("Courses checked: {} to come.", changes::count(left)) }
+    Ok(())
+}
+
+/// Re-reads linked courses from the study guide, at most twice a day each unless `force`d.
+fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz, force: bool) {
     let due: Vec<added::AddedCourse> = added::load(p)
         .into_iter()
-        .filter(|c| c.source == "link" && c.link.is_some() && now - c.checked >= added::LINK_RECHECK)
+        .filter(|c| c.source == "link" && c.link.is_some() && (force || now - c.checked >= added::LINK_RECHECK))
         .collect();
     if due.is_empty() {
         return;
     }
-    // Only one copy checks at a time; others carry on with saved sessions.
-    let Some(_guard) = store::lock(p, "links.lock", false) else { return };
+    // Only one copy checks at a time; others carry on with the saved classes.
+    let Some(_guard) = store::lock(p, "links.lock", force) else { return };
     let mut results = Vec::new();
     let began = std::time::Instant::now();
     for c in due {
@@ -872,7 +893,7 @@ fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz) {
         let r = studyguide::offerings(c.link.as_deref().unwrap()).and_then(|found| {
             found.offerings.into_iter()
                 .find(|x| Some(&x.realisation_id) == c.realisation_id.as_ref() && x.university == c.university)
-                .ok_or_else(|| "this offering is no longer published; keeping the saved sessions".to_string())
+                .ok_or_else(|| "this offering is no longer published; keeping the saved classes".to_string())
         });
         results.push((c.id, r));
     }
@@ -891,7 +912,7 @@ fn refresh_links(p: &Paths, cfg: &Config, now: i64, tz: chrono_tz::Tz) {
                     let news = changes::compare(&before, &after, &hidden, now, i64::MAX, tz);
                     changed.extend(news.into_iter().map(|x| changes::Change { calendar: calendars::ADDED.into(), ..x }));
                 }
-                Ok(_) => c.check_error = Some("the study guide lists no sessions now; keeping the saved ones".into()),
+                Ok(_) => c.check_error = Some("the study guide lists no classes now; keeping the saved ones".into()),
                 Err(e) => {
                     // Network trouble: try again in an hour rather than twelve.
                     c.checked = now - added::LINK_RECHECK + 3600;

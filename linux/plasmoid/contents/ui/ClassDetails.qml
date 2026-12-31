@@ -23,8 +23,7 @@ ColumnLayout {
             [i18n("Changed in the last week"), item.change || ""],
             [i18n("Day"), day.label + " · " + Tools.longDate(day.date)],
             [i18n("Time"), item.all_day ? i18n("All day") : item.start + "–" + item.end],
-            [i18n("Room"), item.room],
-            [i18n("Place"), item.location !== item.room ? item.location : ""],
+            [i18n("Room"), item.location],
             [i18n("Calendar"), root.severalCalendars ? item.calendars.join(" + ") : ""],
             [i18n("Description"), item.description]
         ];

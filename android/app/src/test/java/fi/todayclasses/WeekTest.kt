@@ -80,6 +80,6 @@ class WeekTest {
 
     @Test
     fun datesAreShort() {
-        assertEquals("Saturday · 16.01.2027", day(true).heading)
+        assertEquals("Saturday · 16.1.2027", day(true).heading)
     }
 }

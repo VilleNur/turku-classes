@@ -36,6 +36,9 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class ClassesWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = ClassesWidget()
@@ -69,13 +72,19 @@ class ClassesWidget : GlanceAppWidget() {
                 a.days.isEmpty() -> "No upcoming classes"
                 else -> null
             }
+            // A failed update shows nowhere else on the home screen.
+            val updated = a?.lastSuccess?.takeIf { Updates.old(it, System.currentTimeMillis() / 1000) }
+                ?.let { "Updated " + DateTimeFormatter.ofPattern("d.M.").format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())) }
             if (message != null) {
                 Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(message, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 14.sp))
+                    Text(listOfNotNull(message, updated).joinToString("\n"), style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 14.sp))
                 }
             } else {
                 val rows: List<Pair<Day, Item?>> = a!!.days.flatMap { d -> listOf(d to null) + d.items.map { d to it } }
                 LazyColumn(GlanceModifier.fillMaxSize().padding(top = 10.dp, bottom = 6.dp)) {
+                    if (updated != null) item {
+                        Box(GlanceModifier.fillMaxWidth().clickable(open)) { Text(updated, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.error, fontSize = 12.sp)) }
+                    }
                     items(rows) { (d, i) ->
                         Box(GlanceModifier.fillMaxWidth().clickable(open)) {
                             if (i == null) Heading(d) else ClassRow(i, d.far, a.showBars)

@@ -47,7 +47,8 @@ link, cache and hidden-course list.
     `Ctrl`+click off. A hidden class stays hidden if it is moved.
 - **An orange dot** is on a class that was moved, added, cancelled or got another room in the last week. Its details tell what
   changed. Only for *My classes*.
-- **Hover** over the icon to see the current or next class, its room, and the class after it.
+- **Hover** over the icon to see the current or next class, its room, and the class after it, and why the last update failed if it did.
+  Under *Appearance* this box can be turned off.
 - **Badge** on the icon: a countdown (`25m`) once the next class is within an
   hour, and `NOW` during a class. Set under *Appearance*, only in the tray widget's settings.
 - **Reminders:** a desktop notification 10 minutes before each class (adjustable). One that could not be shown is tried again a minute later.
@@ -62,8 +63,8 @@ link, cache and hidden-course list.
 
 ### The week
 
-The week begins from today and moves on every day, so it always shows what is ahead. When these days have no classes, it opens
-on the next days that have, and a coloured band says how far they are: *Next class in 11 days · No classes before Monday 11.01.* The
+Course names are without their codes here, unless two courses would look the same. The week begins from today and moves on every day, so it always shows what is ahead. When these days have no classes, it opens
+on the next days that have, and a coloured band says how far they are: *Next class in 11 days · No classes before Monday 11.1.* The
 dates and day names of later days have that colour too. **Today** shows the empty days. Set under *Appearance*:
 
 - **Days:** 1 to 7, weekends included.
@@ -93,18 +94,18 @@ Settings > Timetable > **Add course…** offers two ways. Every Turku Classes wi
 
 - **Course link:** paste a course page from the
   [University of Turku](https://opas.peppi.utu.fi) or [Åbo Akademi](https://studiehandboken.abo.fi) study guide
-  and click *Find*. Choose the one you attend (code, dates, sessions and teachers are shown),
+  and click *Find*. Choose the one you attend (code, dates, classes and teachers are shown),
   optionally give it a shorter name, then click *Add*. Unlike 1.20, linked courses are re-checked
-  against the study guide twice a day, so moved sessions update by themselves. If a page has
+  against the study guide twice a day, so moved classes update by themselves. If a page has
   no class times but links to the same course at the other university, that link is followed.
   Search and list pages do not work; open the course itself.
-- **Paste timetable:** a course name and one session per line, e.g.
+- **Paste timetable:** a course name and one class per line, e.g.
   `tis 01.09.2026 08:15-09:45 AUR-C104, Aurum Rhodium`. Dates are day.month.year;
   a weekday in front, `klo`, `8.15` and en dashes are all fine. If a line can't be read, the
   error names it. Pasting again under the same name replaces the earlier timetable and keeps
   whether it is hidden.
 
-Added courses delete themselves after their final session. Remove one sooner
+Added courses are removed after their last class. Remove one sooner
 with the red ✕ in the Courses list. If the last study guide check of a linked course
 failed, the list says why under its name; the saved times stay.
 
@@ -151,10 +152,10 @@ to see your day whenever a terminal opens.
 
 - Finished classes and empty days are hidden. Headings show *Today · 15.12.2026*,
   *Tomorrow · …*, then the weekday. Days a week or more ahead also say how far they are
-  (*Friday · 15.01.2027 · in 19 days*) in another color, and when nothing comes before them
-  the widget says *No classes until Friday 15.01.*
+  (*Friday · 15.1.2027 · in 19 days*) in another color, and when nothing comes before them
+  the widget says *No classes until Friday 15.1.*
 - Days shown can be **Automatic** or 1–5. Automatic shows the first two teaching
-  days, then adds more as long as they fit completely. Later sessions are found
+  days, then adds more as long as they fit completely. Later classes are found
   even after long breaks (up to 200 days ahead).
 - The popup shrinks for short lists and scrolls when taller than its limit.
   *As high as the classes need* lets it grow up to the screen height.
@@ -164,6 +165,7 @@ to see your day whenever a terminal opens.
   calendar can't be read, the others are updated and an orange line says that something may be missing. A calendar that
   was cut off counts as failed. One that suddenly has no classes is believed after
   a day, or at once when you refresh by hand.
+- Without a calendar, a refresh by hand checks the courses added by link again.
 - Error messages say what went wrong (HTTP status, offline, certificate, timeout,
   or a web page instead of a calendar) and never include your link.
 - Titles and rooms decode HTML entities (`&amp;` → `&`).

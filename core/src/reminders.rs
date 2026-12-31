@@ -65,7 +65,7 @@ pub fn notify_due(p: &Paths, days: &[agenda::Day], now: DateTime<Utc>, minutes: 
             continue;
         }
         let summary = format!("{} {}", i.title, crate::relative(i.start_ts - now_ts));
-        let body = format!("{}–{}{}", i.start, i.end, crate::loc(&i.location));
+        let body = format!("{}–{}{}", i.start, i.end, crate::loc(&i.room));
         if show(&summary, &body) {
             sent.insert(key, i.start_ts);
             changed = true;
@@ -115,6 +115,11 @@ mod tests {
         let tried = RefCell::new(0);
         notify_due(&p, &days, now, 15, |_, _| { *tried.borrow_mut() += 1; true });
         assert_eq!(tried.into_inner(), 1);
+        // The room in short, as on the phone.
+        let at = Occurrence { location: "Edu2, Luentosali Edu2".into(), ..class("D", t, false) };
+        let body = RefCell::new(String::new());
+        notify_due(&p, &agenda::build_days(&[source("1", true, "", vec![at])], true, false, now, chrono_tz::Tz::UTC, 5), now, 15, |_, b| { *body.borrow_mut() = b.into(); true });
+        assert!(body.into_inner().ends_with(" · Edu2"));
         forget(&p, &["C".to_string()].into());
         assert_eq!(load(&p).into_keys().collect::<Vec<_>>(), [format!("{t}|C")]);
         std::fs::remove_dir_all(&dir).unwrap();

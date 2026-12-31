@@ -136,7 +136,7 @@ PlasmoidItem {
         return null;
     }
 
-    // "" today, "Friday " this week, "Friday 15.01. " from a week ahead.
+    // "" today, "Friday " this week, "Friday 15.1. " from a week ahead.
     function dayPrefix(day) {
         if (!day || day.label === "Today")
             return "";
@@ -155,13 +155,14 @@ PlasmoidItem {
     compactRepresentation: CompactRepresentation {}
     fullRepresentation: FullRepresentation {}
 
-    toolTipMainText: {
+    // The title of the pop-up, and the first line of the hover text.
+    readonly property string headline: {
         if (errorText)
             return i18n("Turku Classes");
         if (needsSetup)
             return i18n("Set up Turku Classes");
         if (!nextItem)
-            return !agenda ? i18n("Turku Classes") : allDays.length > 0 ? i18n("No classes of your own ahead") : i18n("No upcoming classes");
+            return !agenda ? i18n("Turku Classes") : allDays.length > 0 ? i18n("None of these classes are yours") : i18n("No upcoming classes");
         if (nextItem.ongoing)
             return i18n("Now: %1", Tools.plain(nextItem.title));
         const secs = nextItem.start_ts - nowTs;
@@ -171,20 +172,26 @@ PlasmoidItem {
             return i18n("No classes until %1", dayPrefix(dayOf(nextItem)).trim());
         return i18n("Next: %1", Tools.plain(nextItem.title));
     }
+    // Plasma shows no box at all when both texts are empty.
+    toolTipMainText: !cfg.showTooltip ? "" : !nextItem && allDays.length > 0 ? i18n("No upcoming classes of your own") : headline
     toolTipTextFormat: Text.StyledText
     toolTipSubText: {
+        if (!cfg.showTooltip)
+            return "";
+        const failed = refreshError ? Tools.styled(i18n("Could not update: %1", refreshError)) : "";
         if (errorText)
             return Tools.styled(errorText);
         if (needsSetup)
             return i18n("Click to add your calendar link");
         if (!nextItem)
-            return refreshError ? Tools.styled(i18n("Could not update: %1", refreshError)) : "";
+            return failed;
         const room = nextItem.room ? " · " + nextItem.room : "";
         let text;
         if (nextItem.ongoing)
             text = i18n("until %1", nextItem.end) + room;
         else {
-            text = dayPrefix(dayOf(nextItem)) + nextItem.start + "–" + nextItem.end + room;
+            // The first line has the day of one that is a week or more ahead.
+            text = (ownDays[0].far ? "" : dayPrefix(dayOf(nextItem))) + nextItem.start + "–" + nextItem.end + room;
         }
         text = Tools.styled(text);
         const day = dayOf(nextItem);
@@ -194,8 +201,10 @@ PlasmoidItem {
         }
         if (upcoming.length > 1) {
             const n = upcoming[1];
-            text += "<br>" + Tools.styled(i18n("Then: %1, %2", n.title, dayPrefix(dayOf(n)) + n.start));
+            text += "<br>" + Tools.styled(i18n("Then: %1, %2", n.title, dayPrefix(dayOf(n)).replace("Tomorrow", "tomorrow") + n.start));
         }
+        if (failed)
+            text += "<br><font color=\"" + Kirigami.Theme.neutralTextColor + "\">" + failed + "</font>";
         return text;
     }
 
@@ -255,10 +264,16 @@ PlasmoidItem {
         });
     }
 
+    // Something to say about a refresh that isn't in the timetable's own status.
+    signal refreshProblem(string text)
+
     function refreshNow() {
         running += 1;
-        exec.run(["refresh", "--json"], () => {
+        exec.run(["refresh", "--json"], (code, out, err) => {
             running -= 1;
+            const problem = Tools.parse(code, out, err).error;
+            if (problem)
+                refreshProblem(problem.charAt(0).toUpperCase() + problem.slice(1) + ".");
             poll(false);
         });
     }

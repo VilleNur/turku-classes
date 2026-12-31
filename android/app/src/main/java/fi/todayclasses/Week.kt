@@ -89,7 +89,7 @@ object Week {
     /** The page with the day that is [away] days from today. */
     fun page(away: Int, start: Int, days: Int) = if (start == 0) away / days else if (away < start) 0 else 1 + (away - start) / days
 
-    fun shortDate(iso: String) = iso.split("-").let { "${it[2]}.${it[1]}." }
+    fun shortDate(iso: String) = iso.split("-").let { "${it[2].toInt()}.${it[1].toInt()}." }
 
     /** The days to draw, each with whether it is only a thin line. One that has a class is always a whole day. */
     fun shown(days: List<WeekDay>, weekend: String): List<Pair<WeekDay, Boolean>> =
@@ -185,9 +185,9 @@ private val LINE_ROOM = 5.dp
 private fun NoClasses(week: WeekPage, goTo: (Int) -> Unit) {
     val away = week.days.first().daysAway > 0
     val title = when { away -> "No classes on these days"; week.days.size == 1 -> "No classes today"; else -> "No classes in the next ${week.days.size} days" }
-    val l = week.later ?: return Message(title, "Nothing after them either.")
+    val l = week.later ?: return Message(title, "No later classes either.")
     val day = "${l.weekday} ${Week.shortDate(l.date)}"
-    Message(title, if (l.daysAway == 1) "Next: $day, tomorrow." else "Next: $day, in ${l.daysAway} days.") { Button({ goTo(l.daysAway) }) { Text("Show those days") } }
+    Message(title, if (l.daysAway == 1) "Next class: $day (tomorrow)" else "Next class: $day (in ${l.daysAway} days)") { Button({ goTo(l.daysAway) }) { Text("Show those days") } }
 }
 
 @Composable
@@ -211,7 +211,7 @@ private fun Rows(days: List<Pair<WeekDay, Boolean>>, later: Boolean, open: (Item
                 DayName(d, later, Modifier.width(with(LocalDensity.current) { 14.sp.toDp() } * 4))
                 Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                     if (d.slots.isEmpty()) Text("No classes", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    d.slots.forEach { ClassBlock(it.item, Modifier.fillMaxWidth()) { open(it.item) } }
+                    d.slots.forEach { ClassBlock(it, Modifier.fillMaxWidth()) { open(it.item) } }
                 }
             }
         }
@@ -227,7 +227,7 @@ private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: Li
             if (thin) Spacer(Modifier.width(line))
             else Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                 DayName(d, week.from > 0)
-                d.slots.filter { it.item.allDay }.forEach { ClassBlock(it.item, Modifier.fillMaxWidth().height(textHeight + 4.dp), lines = 1) { open(it.item) } }
+                d.slots.filter { it.item.allDay }.forEach { ClassBlock(it, Modifier.fillMaxWidth().height(textHeight + 4.dp), lines = 1) { open(it.item) } }
             }
         }
     }
@@ -265,7 +265,7 @@ private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: Li
                             val height = maxOf(at(s.to) - at(s.from) - 1.dp, textHeight + 4.dp)
                             val width = maxWidth / lanes
                             ClassBlock(
-                                s.item, Modifier.offset(width * lane, at(s.from) + 1.dp).size(width - if (lane < lanes - 1) 1.dp else 0.dp, height),
+                                s, Modifier.offset(width * lane, at(s.from) + 1.dp).size(width - if (lane < lanes - 1) 1.dp else 0.dp, height),
                                 lines = max(1, ((height - 4.dp) / textHeight).toInt()),
                             ) { open(s.item) }
                         }
@@ -280,7 +280,8 @@ private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: Li
 
 /** One class. [lines]: how many fit in the height that [modifier] sets; without it the time is shown and the height is free. Finished and others' classes are lighter. */
 @Composable
-private fun ClassBlock(i: Item, modifier: Modifier, lines: Int? = null, open: () -> Unit) {
+private fun ClassBlock(slot: Slot, modifier: Modifier, lines: Int? = null, open: () -> Unit) {
+    val i = slot.item
     val c = MaterialTheme.colorScheme
     val finished = i.endTs <= System.currentTimeMillis() / 1000
     val on = i.ongoing && !i.cancelled && !i.allDay
@@ -302,7 +303,7 @@ private fun ClassBlock(i: Item, modifier: Modifier, lines: Int? = null, open: ()
         Column(Modifier.width(3.dp).fillMaxHeight()) { colours.ifEmpty { listOf(colour) }.forEach { Box(Modifier.weight(1f).fillMaxWidth().background(it)) } }
         Column(Modifier.weight(1f).padding(horizontal = 5.dp, vertical = if (lines == null) 5.dp else 2.dp)) {
             Text(
-                i.starred, fontWeight = FontWeight.Bold, style = if (lines == null) MaterialTheme.typography.bodyMedium else small, overflow = TextOverflow.Ellipsis,
+                (if (i.important) "★ " else "") + slot.name, fontWeight = FontWeight.Bold, style = if (lines == null) MaterialTheme.typography.bodyMedium else small, overflow = TextOverflow.Ellipsis,
                 textDecoration = if (i.cancelled) TextDecoration.LineThrough else null,
                 maxLines = if (lines == null) 2 else max(1, lines - (if (room) 1 else 0) - if (lines > 3) 1 else 0),
             )

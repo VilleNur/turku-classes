@@ -99,6 +99,7 @@ ColumnLayout {
                 full.message = "";
             }
         }
+        function onRefreshProblem(text) { full.say(text, null); }
         function onWeekViewChanged() {
             full.openItem = null;
             full.hiddenOpen = false;
@@ -140,7 +141,8 @@ ColumnLayout {
 
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
-                text: root.toolTipMainText
+                // In the week, the band already says how far the next class is.
+                text: root.weekView && root.nextItem && root.ownDays[0].far ? i18n("Next: %1", root.nextItem.title) : root.headline
                 textFormat: Text.PlainText
                 font.bold: true
                 font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom * 1.1

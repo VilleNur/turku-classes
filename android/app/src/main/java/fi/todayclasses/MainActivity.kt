@@ -212,8 +212,11 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     val refresh: () -> Unit = {
         scope.launch {
             busy = true
-            error = attempt { Core.forceRefresh(ctx); load(offline = true) }
+            val problem = attempt { Core.forceRefresh(ctx) }
+            error = attempt { load(offline = true) }
             busy = false
+            // Beside the timetable, which is still there.
+            if (problem != null) snackbar.showSnackbar(problem.replaceFirstChar { it.uppercase() }, withDismissAction = true)
         }
     }
     /** Makes a small change and says what went wrong, or [done] with a way back. */
@@ -281,7 +284,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
             TextButton(openHidden) { Text("See list") }
         }
         if (showWeek && !low) nav()
-        PullToRefreshBox(busy, { if (agenda?.hasUrl == true) refresh() }, Modifier.weight(1f).fillMaxWidth()) {
+        PullToRefreshBox(busy, { if (agenda?.needsSetup == false) refresh() }, Modifier.weight(1f).fillMaxWidth()) {
             val a = withHidden ?: agenda
             when {
                 error != null -> Message("Something went wrong", error!!)
