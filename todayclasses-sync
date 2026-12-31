@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keeps Turku Classes the same on several computers, through this folder's Git remote.
+# Keeps Vartti the same on several computers, through this folder's Git remote.
 #
 #   todayclasses-sync push               send this computer's commits
 #   todayclasses-sync pull               fetch new commits, then rebuild and reinstall
@@ -56,7 +56,7 @@ main() {
         echo "Nothing new."; exit 0
       fi
       bash linux/install.sh >/dev/null || stop "Installing failed. To try again: todayclasses-sync pull --reinstall"
-      echo "Installed $("$HOME/.local/bin/todayclasses" --version 2>/dev/null || echo "Turku Classes")."
+      echo "Installed $("$HOME/.local/bin/todayclasses" --version 2>/dev/null || echo "Vartti")."
       if ask "Restart the Plasma panel now so the widget update shows?"; then
         systemctl --user restart plasma-plasmashell
       fi ;;

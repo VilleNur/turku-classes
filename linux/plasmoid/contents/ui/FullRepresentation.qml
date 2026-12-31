@@ -261,7 +261,7 @@ ColumnLayout {
             width: parent.width - Kirigami.Units.gridUnit * 2
             visible: root.errorText !== ""
             iconName: "dialog-warning"
-            text: i18n("Turku Classes cannot run")
+            text: i18n("Vartti cannot run")
             explanation: Tools.plain(root.errorText)
         }
 

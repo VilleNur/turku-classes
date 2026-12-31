@@ -191,13 +191,13 @@ fn matches(there: &[HiddenIn], here: &[&Calendar]) -> Vec<Option<String>> {
 /// Adds or updates the courses in the code and takes over what is hidden in the same calendars.
 /// Courses that only this device has are kept.
 pub fn import(p: &Paths, text: &str, now: i64) -> Result<Imported, String> {
-    let bad = "this is not a Turku Classes course code; copy the whole code from the other device";
+    let bad = "this is not a Vartti course code; copy the whole code from the other device";
     if text.len() > MAX_CODE {
         return Err(bad.into());
     }
     let text = text.trim();
     if !text.starts_with(PACKED) && (text.starts_with("TC") || text.starts_with("{\"todayclasses\"")) {
-        return Err("this code is from another version of Turku Classes; update both devices and copy the code again".into());
+        return Err("this code is from another version of Vartti; update both devices and copy the code again".into());
     }
     let mut code = Code::read(text).ok_or(bad)?;
     let short = |s: &str| s.len() <= MAX_TEXT;

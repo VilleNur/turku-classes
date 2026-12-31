@@ -20,7 +20,7 @@ use calendars::Calendar;
 use store::{Cache, Config, Paths, Why};
 
 const HELP: &str = "\
-Turku Classes: your upcoming classes from your calendar links.
+Vartti: your upcoming classes from your calendar links.
 
 Usage: todayclasses [COMMAND] [OPTIONS]
 

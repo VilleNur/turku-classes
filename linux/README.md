@@ -1,4 +1,4 @@
-# Turku Classes for Linux (KDE Plasma 6)
+# Vartti for Linux (KDE Plasma 6)
 
 Your upcoming classes from your calendar links, in the system tray, on the
 desktop, and in the terminal. This is a rewrite of the [Windows app (v1.20)](../docs/windows-1.20.md) in two parts:
@@ -6,7 +6,7 @@ desktop, and in the terminal. This is a rewrite of the [Windows app (v1.20)](../
 - **`todayclasses`**: a small Rust program (in [core/](../core/README.md), shared with the phone app). It downloads the calendars,
   expands repeating classes, keeps an offline copy and sends reminders. It runs
   for about a millisecond when asked and then exits; nothing stays in the background.
-- **The Turku Classes Plasma widget** (`plasmoid/`), written in QML. It works in the
+- **The Vartti Plasma widget** (`plasmoid/`), written in QML. It works in the
   system tray, on a panel or on the desktop. It uses your Plasma theme, accent
   color and light/dark mode.
 
@@ -19,11 +19,11 @@ sudo pacman -S --needed git rust gcc   # once; Rust 1.89 or newer and a C compil
 
 Then:
 
-- **Panel:** right-click the panel, choose *Add or Manage Widgets* and drag Turku Classes to its place, for example beside the
+- **Panel:** right-click the panel, choose *Add or Manage Widgets* and drag Vartti to its place, for example beside the
   clock. If it isn't in the list, log out and in, or run `systemctl --user restart plasma-plasmashell`.
-- **Tray, instead of the panel:** open System Tray Settings, go to Entries and set Turku Classes to *Always shown*. The panel is
+- **Tray, instead of the panel:** open System Tray Settings, go to Entries and set Vartti to *Always shown*. The panel is
   the usual place, as the pop-up there fits the timetable. In the tray, all icons share one size and Plasma's own bar.
-- **Desktop:** right-click the desktop, choose *Add or Manage Widgets* and pick Turku Classes.
+- **Desktop:** right-click the desktop, choose *Add or Manage Widgets* and pick Vartti.
   You can use it on the panel and on the desktop at the same time.
 - **Set up:** right-click the widget and choose *Configure*, or press the settings button at the top of the panel's pop-up. Paste the
   calendar link and click *Save link*. It is tried first, and saved only if it works. Or from a terminal:
@@ -97,7 +97,7 @@ If one calendar can't be updated, the others still are, and the message says whi
 
 ### Adding courses besides the calendars
 
-Settings > Timetable > **Add course…** offers two ways. Every Turku Classes widget shows the course at once:
+Settings > Timetable > **Add course…** offers two ways. Every Vartti widget shows the course at once:
 
 - **Course link:** paste a course page from the
   [University of Turku](https://opas.peppi.utu.fi) or [Åbo Akademi](https://studiehandboken.abo.fi) study guide

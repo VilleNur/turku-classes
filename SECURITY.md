@@ -12,7 +12,7 @@ This is a one-person hobby project, so there is no promised time for an answer. 
 
 ## If your calendar link got out
 
-Make a new link in your school's timetable service, if it lets you, and put it in Turku Classes. Only that makes the old
+Make a new link in your school's timetable service, if it lets you, and put it in Vartti. Only that makes the old
 one useless.
 
 ## What the app keeps, and where

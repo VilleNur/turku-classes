@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Turku Classes</string>
+    <string name="app_name">Vartti</string>
     <string name="widget_description">Your upcoming classes</string>
     <string name="preview_day">Today</string>
     <string name="preview_time1">08:15–09:45</string>

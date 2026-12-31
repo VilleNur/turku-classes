@@ -35,7 +35,7 @@ pub fn forget(p: &Paths, titles: &BTreeSet<String>) {
 pub fn desktop_notification(category: &str, summary: &str, body: &str) -> bool {
     let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     std::process::Command::new("notify-send")
-        .args(["--app-name=Turku Classes", "--icon=todayclasses", category, "--", summary, &body])
+        .args(["--app-name=Vartti", "--icon=todayclasses", category, "--", summary, &body])
         .status()
         .is_ok_and(|s| s.success())
 }

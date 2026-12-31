@@ -274,7 +274,7 @@ KCM.SimpleKCM {
 
         Hint {
             topPadding: Kirigami.Units.largeSpacing * 2
-            text: i18n("Calendars and courses are shared by all Turku Classes widgets. All other options are for this widget only.")
+            text: i18n("Calendars and courses are shared by all Vartti widgets. All other options are for this widget only.")
         }
     }
 }

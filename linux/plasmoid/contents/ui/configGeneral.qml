@@ -96,7 +96,7 @@ KCM.SimpleKCM {
             clipboard.selectAll();
             clipboard.copy();
             clipboard.text = "";
-            say(Kirigami.MessageType.Positive, i18n("Code copied. Paste it on the other device, in the Turku Classes settings under Other devices."));
+            say(Kirigami.MessageType.Positive, i18n("Code copied. Paste it on the other device, in the Vartti settings under Other devices."));
         });
     }
 
@@ -318,7 +318,7 @@ KCM.SimpleKCM {
                 }
             }
             Hint {
-                text: i18n("Use the calendar subscription link (.ics) from your school's timetable service. It is tried first and saved only if it works, for all Turku Classes widgets on this computer. Only you can read it, and it is never shown in full.")
+                text: i18n("Use the calendar subscription link (.ics) from your school's timetable service. It is tried first and saved only if it works, for all Vartti widgets on this computer. Only you can read it, and it is never shown in full.")
             }
         }
 
@@ -502,7 +502,7 @@ KCM.SimpleKCM {
         }
         Hint {
             Layout.leftMargin: Kirigami.Units.largeSpacing
-            text: i18n("The time zone is for this widget only. Calendars and courses are shared by all Turku Classes widgets.")
+            text: i18n("The time zone is for this widget only. Calendars and courses are shared by all Vartti widgets.")
         }
     }
 
@@ -599,7 +599,7 @@ KCM.SimpleKCM {
         property var course: null
         title: i18n("Remove course?")
         QQC2.Label {
-            text: removeCourseDialog.course ? i18n("“%1” will be removed from Turku Classes. You can add it again later.", removeCourseDialog.course.title) : ""
+            text: removeCourseDialog.course ? i18n("“%1” will be removed from Vartti. You can add it again later.", removeCourseDialog.course.title) : ""
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
         }

@@ -1,4 +1,4 @@
-# Turku Classes on a Stream Deck
+# Vartti on a Stream Deck
 
 **Next Class** shows your current or next class with a countdown, on a key or a dial. It is an optional plugin for
 [OpenDeck](https://github.com/nekename/OpenDeck), free software for using a Stream Deck on Linux. Without a Stream Deck you
@@ -8,7 +8,7 @@ don't need any of this.
 
 ## Install
 
-You need OpenDeck, Turku Classes itself ([linux/](../linux/README.md)), Git and Rust 1.89 or newer. In the folder that has `turku-classes`:
+You need OpenDeck, Vartti itself ([linux/](../linux/README.md)), Git and Rust 1.89 or newer. In the folder that has `turku-classes`:
 
 ```bash
 turku-classes/streamdeck/install.sh
@@ -23,16 +23,16 @@ the script again after an update; that doesn't need a restart. `install.sh --no-
 
 ## Use
 
-It reads the same timetable as the Turku Classes widget by running `todayclasses agenda --json`. It shows only the calendars marked
-as *My classes*. Hidden and added courses carry over, and the timetable still refreshes itself every 15 minutes. The calendar link is set in Turku Classes. When there is nothing to show (no link, no upcoming classes, or
-Turku Classes not installed), the key shows only the logo (the orange). Its settings say why.
+It reads the same timetable as the Vartti widget by running `todayclasses agenda --json`. It shows only the calendars marked
+as *My classes*. Hidden and added courses carry over, and the timetable still refreshes itself every 15 minutes. The calendar link is set in Vartti. When there is nothing to show (no link, no upcoming classes, or
+Vartti not installed), the key shows only the logo (the orange). Its settings say why.
 
 - **First view:** the next class, with its start and room large and the course name small. The top line has the day, *Mon 11.1.* from a week ahead, and counts down when the class is near: *in 25 min*, then *Now · 45 min left* with a progress bar.
 - **Press the key:** the whole day of that class, or what is left of it, with the number of classes on the top line. With one or two classes there is space for the names too, and with six or more the last line counts the rest. Press again to go back.
 - **Hold the key:** the next day that has classes, and the one after that if you hold again, up to five such days. Holding works after 0.6 s, before you let go. The first view comes back after 20 s.
 - **Colours:** amber for today, blue for tomorrow, coral when the class starts soon (15 minutes, unless you choose otherwise), mint during the class and light blue for later days.
 - **The text** is as large as fits, with long words broken at a syllable; what still doesn't fit ends in "…". The strip of a dial also shows a clock with hands set to the start time.
-- **Red "!" in a corner on the left (on the strip *Stale timetable*):** the timetable couldn't be updated, so it may be old. It is tried again every minute. After the computer wakes up the plugin gives the network a few seconds, and shows the mark only if updating still fails after two minutes, or at once if you refresh by hand or the Turku Classes program is missing.
+- **Red "!" in a corner on the left (on the strip *Stale timetable*):** the timetable couldn't be updated, so it may be old. It is tried again every minute. After the computer wakes up the plugin gives the network a few seconds, and shows the mark only if updating still fails after two minutes, or at once if you refresh by hand or the Vartti program is missing.
 - **Dial:** turn through upcoming classes, press or tap to go back to the next one (press again to refresh), hold or long-touch to do both at once. When a refresh is done, OpenDeck shows a tick, or a warning if it failed. It returns to the next class after 20 s. If you turn it while it is pressed, only the turn counts.
 - Cancelled and all-day items are skipped. There are English and Finnish labels.
 

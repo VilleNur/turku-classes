@@ -64,5 +64,5 @@ if [[ ${1:-} == release ]]; then
     printf '\n%s\n\nRelease %s with %s to %s?\n' "$notes" "$tag" "$(basename "$file")" "$repo"
     read -rp "Everyone who can see that repository can download it. [y/N] " yes
     [[ $yes == [Yy]* ]] || stop "Nothing was published."
-    gh release create "$tag" "$file" -R "$repo" --target "$(git rev-parse HEAD)" --title "Turku Classes $version" --notes "$notes"
+    gh release create "$tag" "$file" -R "$repo" --target "$(git rev-parse HEAD)" --title "Vartti $version" --notes "$notes"
 fi

@@ -7,12 +7,12 @@
             }
         ],
         "Category": "Date and Time",
-        "Description": "Your upcoming classes from your calendar links",
+        "Description": "Your next university classes, their times and rooms, from your calendar links",
         "EnabledByDefault": false,
         "Icon": "todayclasses",
         "Id": "fi.todayclasses",
         "License": "MIT",
-        "Name": "Turku Classes",
+        "Name": "Vartti",
         "Version": "3.6.0"
     },
     "X-Plasma-API-Minimum-Version": "6.0",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Removes Turku Classes. Add --purge to also delete your link, cache and hidden courses.
+# Removes Vartti. Add --purge to also delete your link, cache and hidden courses.
 set -uo pipefail
 kpackagetool6 -t Plasma/Applet -r fi.todayclasses 2>/dev/null && echo "Widget removed."
 rm -f "$HOME/.local/bin/todayclasses" "$HOME/.local/share/icons/hicolor/scalable/apps/todayclasses.svg"

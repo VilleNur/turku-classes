@@ -23,7 +23,7 @@ if not apache:
     sys.exit("licences.py: found no Apache-2.0 text")
 
 line = "\n\n" + "-" * 40 + "\n\n"
-print("Turku Classes is free software under the MIT licence. It uses these libraries, with thanks to their authors.\n")
+print("Vartti is free software under the MIT licence. It uses these libraries, with thanks to their authors.\n")
 print("Under the Apache License 2.0: AndroidX (Compose, Glance, WorkManager and others), Kotlin and kotlinx libraries,")
 print("JetBrains annotations, Guava and JSpecify. The Rust standard library: MIT or Apache License 2.0.\n")
 print("Rust libraries, where \"or\" means that either licence can be chosen:\n")

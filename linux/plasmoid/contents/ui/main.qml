@@ -165,7 +165,7 @@ PlasmoidItem {
 
     Plasmoid.icon: Qt.resolvedUrl("../icons/todayclasses.svg")
     // While it is open, the title is the text in Plasma's bar. Otherwise it names the icon.
-    Plasmoid.title: inTray && expanded ? barTitle : i18n("Turku Classes")
+    Plasmoid.title: inTray && expanded ? barTitle : i18n("Vartti")
     Plasmoid.status: PlasmaCore.Types.ActiveStatus
     Plasmoid.backgroundHints: PlasmaCore.Types.DefaultBackground | PlasmaCore.Types.ConfigurableBackground
 
@@ -185,11 +185,11 @@ PlasmoidItem {
     // The title of the pop-up, and the first line of the hover text.
     readonly property string headline: {
         if (errorText)
-            return i18n("Turku Classes");
+            return i18n("Vartti");
         if (needsSetup)
-            return i18n("Set up Turku Classes");
+            return i18n("Set up Vartti");
         if (!nextItem)
-            return !agenda ? i18n("Turku Classes") : allDays.length > 0 ? i18n("None of these classes are yours") : i18n("No upcoming classes");
+            return !agenda ? i18n("Vartti") : allDays.length > 0 ? i18n("None of these classes are yours") : i18n("No upcoming classes");
         if (nextItem.ongoing)
             return i18n("Now: %1", Tools.plain(nameOf(nextItem)));
         const secs = nextItem.start_ts - nowTs;

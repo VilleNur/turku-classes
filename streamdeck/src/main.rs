@@ -1,5 +1,5 @@
 //! Next Class — an OpenDeck key/dial showing your current or next class,
-//! with a live countdown, from the Turku Classes timetable (`todayclasses`).
+//! with a live countdown, from the Vartti timetable (`todayclasses`).
 //!
 //! Key: press for the whole day of that class, hold for the next day that has
 //! classes; both can be changed. Dial: turn through upcoming classes, press/tap
@@ -28,10 +28,10 @@ const RENDER_EVERY: Duration = Duration::from_secs(10);
 const PULSE_EVERY: Duration = Duration::from_secs(1);
 const IDLE_RETURN: Duration = Duration::from_secs(20);
 /// The network is back about 4 s after a wake-up. A download before that fails,
-/// and Turku Classes then doesn't try again for a minute.
+/// and Vartti then doesn't try again for a minute.
 const WAKE_WAIT: Duration = Duration::from_secs(8);
 /// For this long after a wake-up a failed download is not shown, because the
-/// next try usually works. The Turku Classes widget may also try too early.
+/// next try usually works. The Vartti widget may also try too early.
 const WAKE_GRACE: Duration = Duration::from_secs(120);
 const LONG_PRESS: Duration = Duration::from_millis(600);
 const MAX_ITEMS: usize = 12;
@@ -216,7 +216,7 @@ fn source_signature() -> Vec<u128> {
     sig
 }
 
-/// Longest time for Turku Classes to answer: it may download several calendars and course pages.
+/// Longest time for Vartti to answer: it may download several calendars and course pages.
 const ONLINE: Duration = Duration::from_secs(120);
 const OFFLINE: Duration = Duration::from_secs(10);
 
@@ -709,7 +709,7 @@ const BOTTOM_LEFT: (f64, f64) = (16.0, 121.0);
 const TOP_LEFT: (f64, f64) = (18.0, 17.0);
 
 enum Screen<'a> {
-    /// Nothing to show (no link, no classes, loading, Turku Classes missing):
+    /// Nothing to show (no link, no classes, loading, Vartti missing):
     /// just a small dimmed icon. The reason is in the property inspector.
     Empty,
     /// One class, its place among the upcoming ones and how many there are.
@@ -741,7 +741,7 @@ fn screen<'a>(app: &'a App, inst: &Instance) -> Screen<'a> {
     Screen::Class(upcoming[i], i, n)
 }
 
-/// The Turku Classes logo (the orange), a little dimmed, for the empty state.
+/// The Vartti logo (the orange), a little dimmed, for the empty state.
 const LOGO: &str = include_str!("../dev.deckplugins.nextclass.sdPlugin/icons/todayclasses.svg");
 
 fn idle_icon(x: f64, y: f64, size: f64) -> String {
@@ -1180,12 +1180,12 @@ impl App {
     fn pi_status(&self, context: &Value) {
         let (status, last_error) = match (&self.agenda, &self.error) {
             (_, Some(e)) => (e.clone(), None),
-            (Some(a), None) if !a.has_source => ("No calendar link set in Turku Classes yet, so the key shows only the Turku Classes logo.".to_string(), None),
+            (Some(a), None) if !a.has_source => ("No calendar link set in Vartti yet, so the key shows only the Vartti logo.".to_string(), None),
             (Some(a), None) => {
                 let now = now_ts();
                 let status = match (self.upcoming_count(), a.classes.iter().find(|c| c.end_ts > now)) {
                     (n, Some(c)) => format!("{n} upcoming class{}, the next: {} {}", if n == 1 { "" } else { "es" }, day_text(c, false), times_short(c)),
-                    _ => "No upcoming classes, so the key shows only the Turku Classes logo.".to_string(),
+                    _ => "No upcoming classes, so the key shows only the Vartti logo.".to_string(),
                 };
                 (status, a.last_error.clone())
             }
@@ -1299,7 +1299,7 @@ impl App {
     }
 
     fn tick(&mut self) {
-        // Turku Classes only needs to be run when its answer can change: its
+        // Vartti only needs to be run when its answer can change: its
         // timetable, hidden or added classes, settings or program changed, or a new day
         // started ("Today"/"Tomorrow" and which days are read). Checking
         // that is six file dates, instead of starting a program each minute.

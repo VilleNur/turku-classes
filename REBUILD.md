@@ -1,10 +1,10 @@
-# Rebuilding Turku Classes
+# Rebuilding Vartti
 
 What a new version must do and why, so it can be written again from scratch. `core/README.md`, `linux/README.md`, `android/README.md` and `streamdeck/README.md` describe the current ones.
 
 ## Goal
 
-See the next classes at a glance: in the tray, on the desktop, on the phone's home screen and on a Stream Deck key. The timetable comes from the calendar links of the user's schools. Until 2026-12-28 this was called TodayClasses.
+See the next classes at a glance: in the tray, on the desktop, on the phone's home screen and on a Stream Deck key. The timetable comes from the calendar links of the user's schools. Until 2026-12-28 this was called TodayClasses, and until 2026-12-31 Turku Classes.
 
 It began as a Windows app (Python). Its source is lost. The Linux version was written again from its README, which is now `docs/windows-1.20.md`. That worked because the README described every feature, so keep these files that good.
 
@@ -28,8 +28,8 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | Decision | Why |
 |---|---|
 | One Rust program does the timetable; widgets only show its answer | One fix helps every computer, the phone and the Stream Deck. Nothing stays running |
-| The calendar links are set in Turku Classes only | Other tools read from it |
-| The name is Turku Classes, without a school's name or logo (3.0, 2026-12-28) | It is for students of three schools and must not look official. Only the visible name changed: the command `todayclasses`, the folders and the ids `fi.todayclasses` and `dev.deckplugins.nextclass` stay, or every device would lose its settings |
+| The calendar links are set in Vartti only | Other tools read from it |
+| The visible name is Vartti, without a school's name or logo (2026-12-31; before, Turku Classes since 3.0, and TodayClasses until 2026-12-28) | Asked for: *vartti* is the quarter of an hour after which classes begin here, so it says something and has some character. It explains nothing to those who don't know Finnish, so a line about it is always near. It is for students of three schools and must not look official. Only the visible name changed, also not the GitHub address yet: the command `todayclasses`, the folders and the ids `fi.todayclasses` and `dev.deckplugins.nextclass` stay, or every device would lose its settings |
 | Several calendars, coloured by calendar and not by course (3.0) | For studying at two schools, or following a partner's timetable. Colours for single courses would be too much to set up |
 | One box, "My classes", and not a separate "Notify" (3.0) | It decides reminders, countdown, tooltip and the key together. Of the four combinations of two boxes only two are common. "Notify" can be added later without changing anyone's settings |
 | Hidden courses belong to a calendar (3.0) | Hiding your own Chemistry must not hide a partner's |
@@ -87,7 +87,7 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 | The time zone is chosen from a list of places (3.4) | Hours from UTC would be wrong after the clocks change, and a typed name could be misspelt. One typed in an earlier version stays in the list |
 | No setting for where the program is (removed in 3.4) | The widget looks in `~/.local/bin`, `~/.cargo/bin` and the usual folders, which is where it is installed |
 | Each widget watches the program's files with a `FolderListModel` and reads them again after a change (3.4) | A counter in the widget's settings told only the widget whose settings were open, so the others showed a new course up to a minute later. This also notices the terminal. The program creates its folders when it starts, as a folder that isn't there can't be watched |
-| The Stream Deck key lives here, not with the other Stream Deck plugins (since 2026-12-28) | It is useless without Turku Classes, and reads its JSON and watches its files, so both can change in one commit. Not a repository of its own or a submodule: more to clone and update for one key |
+| The Stream Deck key lives here, not with the other Stream Deck plugins (since 2026-12-28) | It is useless without Vartti, and reads its JSON and watches its files, so both can change in one commit. Not a repository of its own or a submodule: more to clone and update for one key |
 | The key gets its core (`deck-sdk`) from the public `Ville-opendeck-plugins`, in one exact version (since 2026-12-30) | No second copy to keep right, and nobody has to clone that repository next to this one. A change to the core reaches the key only when `rev` in `streamdeck/Cargo.toml` is changed, so it can't break the key by surprise. Only a computer that builds the key needs it: `linux/install.sh` and `todayclasses-sync` leave the key alone |
 | The key shows a short course name, and nothing twice (1.1, 2026-12-28) | Asked for. A full name with its code made the text small, and the start was on two lines. Two courses that would look the same keep more of their names |
 | The day and time are on the key's top line, the date only from 7 days ahead and then without the end (1.2, 2026-12-28) | Asked for: the key is a reminder, and the widget has the details. Weekday, date and both times together would be about 12 px |
@@ -114,7 +114,7 @@ It began as a Windows app (Python). Its source is lost. The Linux version was wr
 - **UTU courses taught by Åbo Akademi:** UTU's page has no times. Follow its link to the other guide.
 - **Two icons in the bottom bar:** until 3.5 the tray added the widget by itself. Turn it off in the tray's settings when it is on the panel.
 - **`preferredRepresentation: compactRepresentation` in the tray:** the system tray opens only widgets that leave it empty, so clicking the icon did nothing (until 3.2). A pop-up tested with `plasmawindowed` doesn't show this. It takes a real tray, for example `plasmashell` in `kwin_wayland --virtual` with its own `HOME`, `XDG_RUNTIME_DIR` and `dbus-run-session`. It needs `kactivitymanagerd` running first, and `QT_FORCE_STDERR_LOGGING=1` to show messages; `spectacle -b -n -f -o` takes pictures there with `KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1`.
-- **Refreshing the key the moment the computer wakes up:** the network takes about 4 seconds, and after a failed download Turku Classes waits a minute, so the key showed a red "!" for 1 to 2 minutes. Wait 8 seconds, and show a failure only when it lasts: the widget can also try too early.
+- **Refreshing the key the moment the computer wakes up:** the network takes about 4 seconds, and after a failed download Vartti waits a minute, so the key showed a red "!" for 1 to 2 minutes. Wait 8 seconds, and show a failure only when it lasts: the widget can also try too early.
 - **Cutting course names on the key by the number of letters:** wide letters still went over both edges. Measure the width. Shrinking a name until everything fits doesn't work either: one long Finnish word made it 12 px, too small for the deck. Keep at least 14 px and break the word, in two pieces rather than three.
 - **Adding to the key's picture at its first `</svg>`:** the logo has one of its own, so the red "!" ended up inside it and couldn't be seen. Use the last one.
 - **Taking every release of the dial as a press:** a turn while it was pressed also jumped back to the first class. OpenDeck says `pressed: false` with every turn, so the plugin itself must remember that the dial was turned.

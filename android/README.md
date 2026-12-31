@@ -1,4 +1,4 @@
-# Turku Classes for Android
+# Vartti for Android
 
 A phone app and home screen widget for Android 12 or newer, arm64.
 
@@ -15,7 +15,7 @@ No GitHub account is needed.
 2. In Obtainium, choose **Add app**, paste `https://github.com/VilleNur/turku-classes` as the **App source URL** and press **Add**.
 3. Press **Install**. The first time, Android asks whether Obtainium may install apps: allow it and go back. Google Play
    Protect may also warn that it doesn't know the app, because it isn't in the Play Store.
-4. Open Turku Classes and add your calendar link in its settings.
+4. Open Vartti and add your calendar link in its settings.
 
 New versions show up under **Apps** in Obtainium. Your links and courses stay when the app is updated. You can also download the
 `.apk` file from the [releases page](https://github.com/VilleNur/turku-classes/releases) and open it, but then you must look for new

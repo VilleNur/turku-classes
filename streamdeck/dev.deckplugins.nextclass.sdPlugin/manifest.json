@@ -1,6 +1,6 @@
 {
 	"Name": "Next Class",
-	"Description": "Your next class with its time and room, or the whole day, from the Turku Classes timetable.",
+	"Description": "Your next class with its time and room, or the whole day, from the Vartti timetable.",
 	"Author": "VilleNur",
 	"Version": "1.6.0",
 	"CodePaths": {
@@ -24,7 +24,7 @@
 			"Name": "Next Class",
 			"UUID": "dev.deckplugins.nextclass.next",
 			"Icon": "icons/todayclasses",
-			"Tooltip": "Current or next class from Turku Classes. Key: press for the whole day, hold for the next day that has classes. Dial: turn through classes.",
+			"Tooltip": "Current or next class from Vartti. Key: press for the whole day, hold for the next day that has classes. Dial: turn through classes.",
 			"Controllers": [
 				"Keypad",
 				"Encoder"

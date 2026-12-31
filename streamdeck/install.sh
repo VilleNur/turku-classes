@@ -25,4 +25,4 @@ if [[ ${1:-} != --no-load ]] && pgrep -x opendeck >/dev/null; then
     echo "Asked OpenDeck to load it."
 fi
 command -v todayclasses >/dev/null || [[ -x $HOME/.local/bin/todayclasses ]] ||
-    echo "Turku Classes itself is not installed yet: run linux/install.sh, or the key shows only its logo."
+    echo "Vartti itself is not installed yet: run linux/install.sh, or the key shows only its logo."

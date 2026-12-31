@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Turku Classes and installs it for the current user (no root needed):
+# Builds Vartti and installs it for the current user (no root needed):
 #   ~/.local/bin/todayclasses                 the helper / terminal command
 #   ~/.local/share/plasma/plasmoids/fi.todayclasses   the Plasma widget
 #   ~/.local/share/icons/hicolor/scalable/apps/todayclasses.svg
@@ -41,12 +41,12 @@ cat <<'MSG'
 
 Done.
 
-  Panel:    right-click the panel > Add or Manage Widgets > drag Turku Classes
+  Panel:    right-click the panel > Add or Manage Widgets > drag Vartti
             to its place. (If it isn't in the list, log out and in, or run:
             systemctl --user restart plasma-plasmashell)
   Tray:     instead of the panel: System Tray Settings > Entries >
-            Turku Classes > Always shown.
-  Desktop:  right-click the desktop > Add or Manage Widgets > Turku Classes.
+            Vartti > Always shown.
+  Desktop:  right-click the desktop > Add or Manage Widgets > Vartti.
   Setup:    right-click the widget > Configure > paste your calendar link,
             or in a terminal: todayclasses set-url (it asks for the link)
   Terminal: todayclasses            (today and tomorrow)

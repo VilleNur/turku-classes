@@ -249,7 +249,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f, fill = false)) {
-                        Text("Turku Classes", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Vartti", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val a = agenda
                         val sub = when {
                             error != null -> null
@@ -462,15 +462,15 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
                 Text("Copy a code with the courses you added separately and what you have hidden or marked as important, and paste it on the computer or another phone.", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({
-                        act("Code copied. Paste it on the other device, in the Turku Classes settings under Other devices.") {
-                            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Turku Classes", Core.exportCode(ctx)))
+                        act("Code copied. Paste it on the other device, in the Vartti settings under Other devices.") {
+                            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Vartti", Core.exportCode(ctx)))
                         }
                     }, enabled = !busy) { Text("Copy code") }
                     FilledTonalButton({ dialog = "code" }, enabled = !busy) { Text("Paste code") }
                 }
                 Section("About")
                 val version = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
-                Text("Turku Classes $version. An unofficial app, not made or checked by the universities.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Vartti $version. An unofficial app, not made or checked by the universities.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton({ dialog = "licences" }) { Text("Licences") }
             }
         }

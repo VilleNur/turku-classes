@@ -1,8 +1,11 @@
-# Turku Classes
+# Vartti
 
-**A small app that shows your next classes, so you don't have to open the timetable service to check.** It is for
-students in Turku: at the University of Turku, Turku AMK and Åbo Akademi. It works on a Linux computer and on an
+**Your next class, and where it is, without opening the timetable service.** It is for
+students in Turku, at the University of Turku, Turku AMK and Åbo Akademi. It works on a Linux computer and on an
 Android phone.
+
+*Vartti* is Finnish for a quarter of an hour: at Finnish universities, classes usually begin at quarter past. Until version 3.6 the
+app was called Turku Classes.
 
 ![The timetable as a list and as a week, with made-up classes from three calendars](docs/widget.png)
 
@@ -15,7 +18,7 @@ Android phone.
 ## What it is for
 
 A timetable service shows whole weeks and needs a browser. Usually the question is only *what is next, when and where?*
-Turku Classes answers that at a glance:
+Vartti answers that at a glance:
 
 - **Next class first.** Finished classes and empty days are hidden. After a long break it still finds the next class.
 - **Countdown and reminders.** A notification comes 10 minutes before a class, or at another time you choose.
@@ -43,9 +46,9 @@ You can use the computer and the phone together. Each reads the same calendar li
 
 ## First, your calendar link
 
-Turku Classes reads your timetable from a **calendar link**, also called an iCal, `.ics` or subscription link. Open or
+Vartti reads your timetable from a **calendar link**, also called an iCal, `.ics` or subscription link. Open or
 make your own timetable in your school's service and look there for a calendar, share or iCal link. Copy it and paste it
-in the settings of Turku Classes. The link is tried first, and saved only if it works.
+in the settings of Vartti. The link is tried first, and saved only if it works.
 
 | School | Calendar link | Adding a single course from its page |
 |---|---|---|
@@ -77,7 +80,7 @@ turku-classes/linux/install.sh
 
 It installs only for you and doesn't need the administrator password. Then:
 
-1. **Show it:** right-click the panel or the desktop, choose *Add or Manage Widgets* and drag Turku Classes to its
+1. **Show it:** right-click the panel or the desktop, choose *Add or Manage Widgets* and drag Vartti to its
    place. If it isn't in the list, log out and in first.
 2. **Set it up:** right-click the icon or widget, choose *Configure*, and paste your calendar link.
 
