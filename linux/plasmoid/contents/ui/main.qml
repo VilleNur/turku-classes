@@ -33,6 +33,8 @@ PlasmoidItem {
     property int weekOffset: 0
     // Until the user goes to other days: from today, or from the next classes if these days have none (unless turned off).
     property bool weekAuto: true
+    // Where that is. There is nothing to see before it.
+    property int weekStart: 0
     readonly property string weekFrom: !weekAuto ? String(weekOffset) : cfg.weekNext ? "next" : "0"
     // Hidden classes too, to bring one back. Never for the countdown and reminders.
     property bool showHidden: false
@@ -44,7 +46,12 @@ PlasmoidItem {
 
     function showWeek(offset) {
         weekAuto = false;
-        weekOffset = Math.max(0, offset);
+        weekOffset = Math.max(weekStart, offset);
+        poll(true);
+    }
+    function showWeekStart() {
+        weekAuto = true;
+        weekOffset = weekStart;
         poll(true);
     }
 
@@ -262,6 +269,8 @@ PlasmoidItem {
                 } else if (s && from === weekFrom) {
                     schedule = s;   // not the answer to an earlier page
                     weekOffset = s.from;
+                    if (weekAuto)
+                        weekStart = s.from;
                 }
             }
             nowTs = Date.now() / 1000;

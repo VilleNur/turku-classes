@@ -62,11 +62,32 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 0
 
+        PlasmaComponents3.Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.smallSpacing
+            text: {
+                const all = week.schedule ? week.schedule.days : [];
+                if (all.length === 0)
+                    return "";
+                const first = Tools.shortDate(all[0].date), last = Tools.shortDate(all[all.length - 1].date);
+                return first === last ? first : first + "–" + last;
+            }
+            font.pointSize: Kirigami.Theme.defaultFont.pointSize * week.zoom
+            color: root.weekOffset > 0 ? root.farColor : Kirigami.Theme.textColor
+            elide: Text.ElideRight
+        }
+        PlasmaComponents3.ToolButton {
+            visible: root.weekOffset > root.weekStart
+            icon.name: "go-jump-today"
+            text: root.weekStart > 0 ? i18n("Next class") : i18n("Today")
+            onClicked: root.showWeekStart()
+        }
+        // On the right: Plasma's own arrow is above the left side. Last, so that they stay in place.
         PlasmaComponents3.ToolButton {
             icon.name: "go-previous-symbolic"
             display: QQC2.AbstractButton.IconOnly
             text: i18n("Earlier days")
-            enabled: root.weekOffset > 0
+            enabled: root.weekOffset > root.weekStart
             // The days between are known to be empty.
             onClicked: root.showWeek(week.first ? 0 : root.weekOffset - root.cfg.weekDays)
             PlasmaComponents3.ToolTip.text: text
@@ -83,26 +104,6 @@ ColumnLayout {
             PlasmaComponents3.ToolTip.text: text
             PlasmaComponents3.ToolTip.visible: hovered
             PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
-        }
-        PlasmaComponents3.Label {
-            Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.smallSpacing
-            text: {
-                const all = week.schedule ? week.schedule.days : [];
-                if (all.length === 0)
-                    return "";
-                const first = Tools.shortDate(all[0].date), last = Tools.shortDate(all[all.length - 1].date);
-                return first === last ? first : first + "–" + last;
-            }
-            font.pointSize: Kirigami.Theme.defaultFont.pointSize * week.zoom
-            color: root.weekOffset > 0 ? root.farColor : Kirigami.Theme.textColor
-            elide: Text.ElideRight
-        }
-        PlasmaComponents3.ToolButton {
-            visible: root.weekOffset > 0
-            icon.name: "go-jump-today"
-            text: i18n("Today")
-            onClicked: root.showWeek(0)
         }
     }
 
