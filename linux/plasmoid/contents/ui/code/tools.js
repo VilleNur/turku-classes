@@ -143,6 +143,37 @@ function hours(days) {
     return { from: Math.min(from, to - 4), to: to };
 }
 
+// The hours between classes that are free on all of these days, two or more in a row: [{ from, to }]
+function freeHours(days) {
+    const busy = [];
+    for (const d of days)
+        for (const i of d.items)
+            if (!i.all_day) {
+                const from = Math.floor(i.from_min / 60);
+                for (let h = from; h < Math.max(from + 1, Math.ceil(i.to_min / 60)); h++)
+                    busy[h] = true;
+            }
+    const free = [];
+    let last = -1;
+    for (let h = 0; h < busy.length; h++)
+        if (busy[h]) {
+            if (last >= 0 && h - last > 2)
+                free.push({ from: last + 1, to: h });
+            last = h;
+        }
+    return free;
+}
+
+// How far down a minute of the day is, when the hours in `bands` are only `band` high together.
+function place(minute, from, bands, hour, band) {
+    let y = (minute - from * 60) / 60 * hour;
+    for (const b of bands) {
+        const inside = Math.min(Math.max(minute / 60 - b.from, 0), b.to - b.from);
+        y += inside * (band / (b.to - b.from) - hour);
+    }
+    return y;
+}
+
 // Classes at the same time go side by side: each gets its lane and how many there are.
 function lanes(items) {
     const out = [];

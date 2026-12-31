@@ -48,6 +48,25 @@ TestCase {
         compare(h(item(23, 23)), [20, 24]);
     }
 
+    function test_freeHours() {
+        const f = (...days) => Tools.freeHours(days.map(items => day(false, items))).map(b => [b.from, b.to]);
+        compare(f([item(10.25, 12)], [item(8.25, 9.75), item(14.25, 16)]), [[12, 14]]);
+        compare(f([item(8, 12)], [item(14, 16)], [item(12.5, 13)]), []);         // one day has a class there
+        compare(f([item(8, 12.25), item(14, 16)]), []);                          // one hour is not enough
+        compare(f([item(8, 9), item(11, 12), item(15, 16)]), [[9, 11], [12, 15]]);
+        compare(f([item(9, 9), item(12, 13), item(0, 24, true)]), [[10, 12]]);   // without a length; all day
+        compare(f([item(12, 13)]), []);                                          // nothing before or after the classes
+        compare(f([]), []);
+    }
+
+    function test_place() {
+        const y = (hour, bands) => Tools.place(hour * 60, 8, bands, 40, 20);
+        compare([8, 10.5, 16].map(h => y(h, [])), [0, 100, 320]);
+        const bands = [{ from: 12, to: 14 }];
+        compare([12, 13, 14, 16].map(h => y(h, bands)), [160, 170, 180, 260]);   // 13 is in the middle of the band
+        compare(y(17, bands.concat({ from: 15, to: 17 })), 240);
+    }
+
     function test_lanes() {
         const l = (...items) => Tools.lanes(items).map(p => [p.lane, p.lanes]);
         compare(l(item(8, 10), item(10, 12)), [[0, 1], [0, 1]]);

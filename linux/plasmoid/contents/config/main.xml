@@ -48,6 +48,10 @@
       <label>Weekend days without classes in the week view: "line", "show" or "hide"</label>
       <default>line</default>
     </entry>
+    <entry name="freeHours" type="String">
+      <label>Two or more hours between classes that are free on all days of the week view: "band" or "show"</label>
+      <default>band</default>
+    </entry>
     <entry name="ctrlClick" type="Bool">
       <label>Ctrl+click anywhere in the widget shows or hides what is hidden, like the eye button</label>
       <default>true</default>

@@ -69,6 +69,8 @@ dates and day names of later days have that colour too. **Today** shows the empt
 - **Days:** 1 to 7, weekends included.
 - **When they have no classes:** open on the next classes (usual), or always begin from today.
 - **Weekend days without classes:** a thin line, like other days, or hidden. A Saturday or Sunday with a class is always shown.
+- **Free hours between classes:** two hours or more that are free on all the days shown are a narrow band, *12–14 · no classes*,
+  so that the classes get more room. Click it to open those hours, and again to condense them. Or like other hours.
 
 The arrows go to later days and back. Days without classes tell when the next one is, with a button that goes there.
 Today's finished classes stay, but fainter, and a red line shows the time now. The days are columns, or below each other

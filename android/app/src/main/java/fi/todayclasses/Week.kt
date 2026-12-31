@@ -31,6 +31,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -74,6 +78,9 @@ object Week {
     fun setSideways(ctx: Context, on: Boolean) = prefs(ctx).edit { putBoolean("sideways", on) }
     fun setDays(ctx: Context, days: Int) = prefs(ctx).edit { putInt("days", days) }
     fun setNext(ctx: Context, on: Boolean) = prefs(ctx).edit { putBoolean("next", on) }
+    /** Whether hours that are free on all days are only a narrow band. */
+    fun condense(ctx: Context) = prefs(ctx).getBoolean("condense", true)
+    fun setCondense(ctx: Context, on: Boolean) = prefs(ctx).edit { putBoolean("condense", on) }
     fun setWeekend(ctx: Context, weekend: String) = prefs(ctx).edit { putString("weekend", weekend) }
 
     // The pages of [days] days. With classes only from [start] days on, the first page is the empty one of today, and the next one begins there.
@@ -96,6 +103,19 @@ object Week {
         val to = min(24, max(timed.maxOf { (it.to + 59) / 60 }, from + 4))
         return min(from, to - 4)..to
     }
+
+    /** The hours between classes that are free on all of these days, two or more in a row. The last one of each is the hour where the classes go on. */
+    fun freeHours(days: List<WeekDay>): List<IntRange> {
+        val busy = days.flatMap { it.slots }.filter { !it.item.allDay }.flatMap { it.from / 60 until max(it.from / 60 + 1, (it.to + 59) / 60) }.distinct().sorted()
+        return busy.zipWithNext().filter { (a, b) -> b - a > 2 }.map { (a, b) -> a + 1..b }
+    }
+
+    /** How far down a minute of the day is, when the hours in [bands] are only [band] high together. */
+    fun place(minute: Int, from: Int, bands: List<IntRange>, hour: Float, band: Float) =
+        (minute - from * 60) / 60f * hour + bands.sumOf { b ->
+            val length = b.last - b.first
+            ((minute / 60f - b.first).coerceIn(0f, length.toFloat()) * (band / length - hour)).toDouble()
+        }.toFloat()
 
     /** Classes at the same time go side by side: each gets its lane and how many there are. */
     fun lanes(slots: List<Slot>): List<Triple<Slot, Int, Int>> {
@@ -131,7 +151,7 @@ internal fun WeekNav(page: Int, last: Boolean, week: WeekPage?, go: (Int) -> Uni
 
 /** Some days as columns with hours, or below each other when there is no room for columns. */
 @Composable
-internal fun WeekDays(week: WeekPage, weekend: String, open: (Item) -> Unit, goTo: (daysAway: Int) -> Unit) {
+internal fun WeekDays(week: WeekPage, weekend: String, condense: Boolean, open: (Item) -> Unit, goTo: (daysAway: Int) -> Unit) {
     if (week.days.all { it.slots.isEmpty() }) return NoClasses(week, goTo)
     val days = Week.shown(week.days, weekend)
     Column(Modifier.fillMaxSize()) {
@@ -140,7 +160,7 @@ internal fun WeekDays(week: WeekPage, weekend: String, open: (Item) -> Unit, goT
             val hours = with(LocalDensity.current) { 12.sp.toDp() } * 2
             val whole = days.count { !it.second }
             val needed = with(LocalDensity.current) { 12.sp.toDp() } * 6   // for one day
-            if ((maxWidth - 24.dp - hours - LINE_ROOM * (days.size - whole)) / whole >= needed) Columns(week, days, hours, open) else Rows(days, week.from > 0, open)
+            if ((maxWidth - 24.dp - hours - LINE_ROOM * (days.size - whole)) / whole >= needed) Columns(week, days, if (condense) Week.freeHours(week.days) else emptyList(), hours, open) else Rows(days, week.from > 0, open)
         }
     }
 }
@@ -198,7 +218,7 @@ private fun Rows(days: List<Pair<WeekDay, Boolean>>, later: Boolean, open: (Item
     }
 
 @Composable
-private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, hourWidth: Dp, open: (Item) -> Unit) = Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp)) {
+private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: List<IntRange>, hourWidth: Dp, open: (Item) -> Unit) = Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp)) {
     val gap = Arrangement.spacedBy(3.dp)
     val line = 2.dp
     val textHeight = with(LocalDensity.current) { 16.sp.toDp() }
@@ -214,14 +234,28 @@ private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, hourWidt
     val hours = Week.hours(days.map { it.first })
     val count = hours.last - hours.first
     val c = MaterialTheme.colorScheme
+    // The free hours are only a band, until it is tapped.
+    var freeOpen by remember(week.from) { mutableStateOf(false) }
+    val bands = if (freeOpen) emptyList() else free
+    val bandHeight = textHeight + 6.dp
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
         // All of the day when it fits, but never less than what a one-hour class needs for its name and room.
-        val hour = maxOf(textHeight * 2 + 6.dp, (maxHeight - 8.dp) / count)
-        fun at(minute: Int) = hour * ((minute - hours.first * 60) / 60f)
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 8.dp).height(hour * count + 1.dp)) {
-            for (h in 0..count) {
-                Box(Modifier.offset(y = hour * h).padding(start = hourWidth).fillMaxWidth().height(1.dp).background(c.onSurface.copy(alpha = 0.12f)))
-                if (h < count) Text("${hours.first + h}", Modifier.offset(y = hour * h).width(hourWidth - 6.dp), color = c.onSurfaceVariant, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        val hour = maxOf(textHeight * 2 + 6.dp, (maxHeight - 8.dp - bandHeight * bands.size) / (count - bands.sumOf { it.last - it.first }))
+        fun at(minute: Int) = Week.place(minute, hours.first, bands, hour.value, bandHeight.value).dp
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 8.dp).height(at(hours.last * 60) + 1.dp)) {
+            for (h in hours) if (bands.none { h > it.first && h < it.last }) {
+                Box(Modifier.offset(y = at(h * 60)).padding(start = hourWidth).fillMaxWidth().height(1.dp).background(c.onSurface.copy(alpha = 0.12f)))
+                // The band has its hours in it.
+                if (h < hours.last && bands.none { h == it.first }) Text("$h", Modifier.offset(y = at(h * 60)).width(hourWidth - 6.dp), color = c.onSurfaceVariant, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+            free.forEach { b ->
+                val top = at(b.first * 60) + 1.dp
+                Box(
+                    Modifier.offset(y = top).padding(start = if (freeOpen) hourWidth else 0.dp).fillMaxWidth().height(at(b.last * 60) - top)
+                        .background(c.onSurface.copy(alpha = if (freeOpen) 0.04f else 0.08f))
+                        .clickable(onClickLabel = if (freeOpen) "Condense these hours" else "Open these hours") { freeOpen = !freeOpen },
+                    Alignment.Center,
+                ) { Text("${b.first}–${b.last} · no classes", color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
             }
             Row(Modifier.fillMaxSize().padding(start = hourWidth), gap) {
                 days.forEach { (d, thin) ->

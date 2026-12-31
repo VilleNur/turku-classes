@@ -175,6 +175,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     val listState = rememberLazyListState()
     val weekDays = remember { Week.days(ctx) }
     val weekend = remember { Week.weekend(ctx) }
+    val condense = remember { Week.condense(ctx) }
     /** The pages of the week view that have been looked at, and how many there are up to the last class. */
     val weeks = remember { mutableStateMapOf<Int, WeekPage>() }
     var pages by rememberSaveable { mutableIntStateOf(1) }
@@ -295,7 +296,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
                             pages = if (w.later == null) page + 1 else maxOf(pages, Week.page(w.later.daysAway, from, weekDays) + 1)
                         } }
                     }
-                    weeks[page]?.let { w -> WeekDays(w, weekend, { open = Reminders.key(it) }) { days -> go(Week.page(days, from, weekDays)) } }
+                    weeks[page]?.let { w -> WeekDays(w, weekend, condense, { open = Reminders.key(it) }) { days -> go(Week.page(days, from, weekDays)) } }
                 } }
                 a.days.isEmpty() -> Message("No upcoming classes", "Enjoy the free time.")
                 else -> LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp)) {
@@ -615,6 +616,7 @@ private fun WeekSettings() {
     var days by remember { mutableIntStateOf(Week.days(ctx)) }
     var next by remember { mutableStateOf(Week.next(ctx)) }
     var weekend by remember { mutableStateOf(Week.weekend(ctx)) }
+    var condense by remember { mutableStateOf(Week.condense(ctx)) }
     var sideways by remember { mutableStateOf(Week.sideways(ctx)) }
     Section("Week view")
     SwitchRow("Show the week when the phone is on its side", sideways) { sideways = it; Week.setSideways(ctx, it) }
@@ -627,6 +629,12 @@ private fun WeekSettings() {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(Week.LINE to "A thin line", Week.SHOW to "Like other days", Week.HIDE to "Hidden").forEach { (value, text) ->
             FilterChip(weekend == value, { weekend = value; Week.setWeekend(ctx, value) }, { Text(text) })
+        }
+    }
+    Text("Free hours between classes, when the days are columns", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(true to "A narrow band", false to "Like other hours").forEach { (value, text) ->
+            FilterChip(condense == value, { condense = value; Week.setCondense(ctx, value) }, { Text(text) })
         }
     }
 }

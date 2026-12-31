@@ -13,6 +13,7 @@ KCM.SimpleKCM {
     property alias cfg_weekDays: weekDaysSpin.value
     property alias cfg_weekNext: weekNextCheck.checked
     property string cfg_weekend
+    property string cfg_freeHours
     property alias cfg_days: daysCombo.currentIndex
     property alias cfg_ctrlClick: ctrlClickCheck.checked
     property string cfg_accent
@@ -44,6 +45,10 @@ KCM.SimpleKCM {
         { value: "line", label: i18n("A thin line") },
         { value: "show", label: i18n("Like other days") },
         { value: "hide", label: i18n("Hidden") }
+    ]
+    readonly property var freeHours: [
+        { value: "band", label: i18n("A narrow band") },
+        { value: "show", label: i18n("Like other hours") }
     ]
 
     Kirigami.FormLayout {
@@ -82,6 +87,19 @@ KCM.SimpleKCM {
         Hint {
             visible: page.weekView
             text: i18n("A Saturday or Sunday with a class is always shown. A hidden day still counts as one of the days to show.")
+        }
+        QQC2.ComboBox {
+            visible: page.weekView
+            Kirigami.FormData.label: i18n("Free hours between classes:")
+            model: page.freeHours
+            textRole: "label"
+            valueRole: "value"
+            currentIndex: Math.max(0, (page.freeHours || []).findIndex(h => h.value === page.cfg_freeHours))
+            onActivated: page.cfg_freeHours = currentValue
+        }
+        Hint {
+            visible: page.weekView
+            text: i18n("Two hours or more that are free on all the days shown. Click the band to open them.")
         }
 
         QQC2.ComboBox {

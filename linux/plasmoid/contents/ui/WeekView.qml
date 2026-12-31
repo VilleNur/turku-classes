@@ -18,6 +18,10 @@ ColumnLayout {
     readonly property int wholeDays: days.filter(d => !d.line).length
     readonly property bool empty: !days.some(d => d.items.length > 0)
     readonly property var hours: Tools.hours(days)
+    // Hours that are free on all days are only a band, until it is clicked.
+    readonly property var freeHours: root.cfg.freeHours === "show" ? [] : Tools.freeHours(days)
+    readonly property int freeCount: freeHours.reduce((n, f) => n + f.to - f.from, 0)
+    property bool freeOpen: false
     // These days are later than today, and there are no classes before them.
     readonly property var first: Tools.firstClasses(schedule)
     readonly property bool hasAllDay: days.some(d => d.items.some(i => i.all_day))
@@ -29,7 +33,7 @@ ColumnLayout {
     // How high it would like to be, for the pop-up.
     readonly property real wantedHeight: nav.implicitHeight + spacing + (first ? notice.implicitHeight + spacing : 0)
         + (empty ? Kirigami.Units.gridUnit * 9
-                 : columns ? Kirigami.Units.gridUnit * (3 + (hours.to - hours.from) * 2) : rows.implicitHeight)
+                 : columns ? Kirigami.Units.gridUnit * (3 + (hours.to - hours.from - freeCount) * 2 + freeHours.length) : rows.implicitHeight)
 
     function dayName(d) {
         return d.days_away === 0 ? i18n("Today") : d.weekday.slice(0, 3);
@@ -40,6 +44,12 @@ ColumnLayout {
     }
 
     spacing: Kirigami.Units.smallSpacing
+
+    Connections {
+        target: root
+        function onExpandedChanged() { week.freeOpen = false; }
+        function onWeekOffsetChanged() { week.freeOpen = false; }
+    }
 
     TextMetrics {
         id: hourMetrics
@@ -221,22 +231,28 @@ ColumnLayout {
                 Item {
                     id: grid
                     readonly property int count: week.hours.to - week.hours.from
-                    readonly property real hourHeight: Math.max(Kirigami.Units.gridUnit * 1.5 * week.zoom, (scroll.availableHeight - 1) / count)
+                    readonly property var bands: week.freeOpen ? [] : week.freeHours
+                    readonly property real bandHeight: hourMetrics.height + Kirigami.Units.smallSpacing
+                    readonly property real hourHeight: Math.max(Kirigami.Units.gridUnit * 1.5 * week.zoom,
+                        (scroll.availableHeight - 1 - bands.length * bandHeight) / (count - (week.freeOpen ? 0 : week.freeCount)))
                     function place(minute) {
-                        return (minute - week.hours.from * 60) / 60 * hourHeight;
+                        return Tools.place(minute, week.hours.from, bands, hourHeight, bandHeight);
                     }
                     width: scroll.availableWidth
-                    implicitHeight: hourHeight * count + 1
+                    implicitHeight: place(week.hours.to * 60) + 1
 
                     Repeater {
                         model: grid.count + 1
                         delegate: Item {
                             required property int index
-                            y: Math.round(index * grid.hourHeight)
+                            readonly property int hour: week.hours.from + index
+                            visible: !grid.bands.some(b => hour > b.from && hour < b.to)
+                            y: Math.round(grid.place(hour * 60))
                             width: grid.width
                             PlasmaComponents3.Label {
-                                visible: parent.index < grid.count
-                                text: week.hours.from + parent.index
+                                // The band has its hours in it.
+                                visible: parent.index < grid.count && !grid.bands.some(b => parent.hour === b.from)
+                                text: parent.hour
                                 width: week.hourWidth - Kirigami.Units.smallSpacing
                                 horizontalAlignment: Text.AlignRight
                                 font.pointSize: hourMetrics.font.pointSize
@@ -247,6 +263,51 @@ ColumnLayout {
                                 width: parent.width - x
                                 height: 1
                                 color: root.tint(Kirigami.Theme.textColor, 0.12)
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: week.freeHours
+                        delegate: Rectangle {
+                            id: band
+                            required property var modelData
+                            readonly property string hoursText: i18n("%1–%2 · no classes", modelData.from, modelData.to)
+                            // Beside the hours when they are open.
+                            x: week.freeOpen ? week.hourWidth : 0
+                            y: Math.round(grid.place(modelData.from * 60)) + 1
+                            width: grid.width - x
+                            height: Math.round(grid.place(modelData.to * 60)) - y
+                            color: root.tint(Kirigami.Theme.textColor, bandHover.hovered || activeFocus ? 0.14 : week.freeOpen ? 0.04 : 0.08)
+
+                            function toggle() {
+                                week.freeOpen = !week.freeOpen;
+                            }
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: hoursText
+                            Accessible.onPressAction: toggle()
+                            Keys.onReturnPressed: toggle()
+                            Keys.onEnterPressed: toggle()
+                            Keys.onSpacePressed: toggle()
+
+                            PlasmaComponents3.Label {
+                                anchors.centerIn: parent
+                                text: band.hoursText
+                                font.pointSize: hourMetrics.font.pointSize
+                                opacity: 0.85
+                            }
+                            HoverHandler {
+                                id: bandHover
+                                cursorShape: Qt.PointingHandCursor
+                            }
+                            TapHandler {
+                                onTapped: band.toggle()
+                            }
+                            PlasmaComponents3.ToolTip {
+                                visible: bandHover.hovered
+                                text: week.freeOpen ? i18n("Click to condense these hours") : i18n("Click to open these hours")
+                                delay: Kirigami.Units.toolTipDelay
                             }
                         }
                     }

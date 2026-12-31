@@ -49,6 +49,25 @@ class WeekTest {
     }
 
     @Test
+    fun hoursThatAreFreeOnAllDaysAreABand() {
+        fun free(vararg days: List<Slot>) = Week.freeHours(days.map { day(false, *it.toTypedArray()) })
+        assertEquals(listOf(12..14), free(listOf(slot(615, 720)), listOf(slot(495, 585), slot(855, 960))))
+        assertEquals(emptyList<IntRange>(), free(listOf(slot(480, 720)), listOf(slot(840, 960)), listOf(slot(750, 780))))
+        assertEquals(emptyList<IntRange>(), free(listOf(slot(480, 735), slot(840, 960))))
+        assertEquals(listOf(9..11, 12..15), free(listOf(slot(480, 540), slot(660, 720), slot(900, 960))))
+        assertEquals(listOf(10..12), free(listOf(slot(540, 540), slot(720, 780), slot(0, 1440, allDay = true))))
+        assertEquals(emptyList<IntRange>(), free(emptyList()))
+    }
+
+    @Test
+    fun hoursAfterABandMoveUp() {
+        fun y(hour: Int, vararg bands: IntRange) = Week.place(hour * 60, 8, bands.toList(), 40f, 20f)
+        assertEquals(listOf(0f, 320f), listOf(y(8), y(16)))
+        assertEquals(listOf(160f, 170f, 180f, 260f), listOf(12, 13, 14, 16).map { y(it, 12..14) })
+        assertEquals(240f, y(17, 12..14, 15..17))
+    }
+
+    @Test
     fun classesAtTheSameTimeGoSideBySide() {
         fun lanes(vararg slots: Slot) = Week.lanes(slots.toList()).map { (s, lane, of) -> "${s.item.title} $lane/$of" }
         assertEquals(listOf("600-700 0/1", "700-800 0/1"), lanes(slot(700, 800), slot(600, 700)))
