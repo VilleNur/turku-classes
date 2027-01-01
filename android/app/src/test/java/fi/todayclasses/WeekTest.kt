@@ -70,6 +70,26 @@ class WeekTest {
     }
 
     @Test
+    fun weeksHaveTheirIsoNumber() {
+        assertEquals(listOf(53, 53, 1, 2, 1, 52, 1), listOf("2026-12-31", "2027-01-03", "2027-01-04", "2027-01-11", "2026-01-01", "2025-12-28", "2025-12-29").map(Week::number))
+        assertEquals(listOf(false, true), listOf("2027-01-03", "2027-01-04").map(Week::isMonday))
+    }
+
+    /** The same names as in the widget's test. The room is in letters, all of them as wide. */
+    @Test
+    fun longWordsAreBrokenBeforeASyllable() {
+        fun shown(name: String, room: Float) = Week.wholeWords(name) { t, scale -> t.length * scale <= room }
+        assertEquals("Linear Algebra" to 1f, shown("Linear Algebra", 7f))
+        assertEquals("Tilastotiede" to 0.95f, shown("Tilastotiede", 11.5f))
+        assertEquals("Tilasto-\ntiede" to 1f, shown("Tilastotiede", 11f))
+        assertEquals("Tutkimus-\nmenetelmät, kevät" to 1f, shown("Tutkimusmenetelmät, kevät", 14f))
+        assertEquals("Yhteis-\nkuntatie-\nteellinen" to 1f, shown("Yhteiskuntatieteellinen", 9f))
+        assertEquals("Kemia-\nseminaarityö" to 1f, shown("Kemia-seminaarityö", 12f))
+        assertEquals("DTEK20420000" to 1f, shown("DTEK20420000", 5f))
+        assertEquals("Kemia" to 1f, shown("Kemia", 0f))
+    }
+
+    @Test
     fun hoursAfterABandMoveUp() {
         fun y(hour: Int, vararg bands: IntRange) = Week.place(hour * 60, 8, bands.toList(), 40f, 20f)
         assertEquals(listOf(0f, 320f), listOf(y(8), y(16)))

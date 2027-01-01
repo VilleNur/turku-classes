@@ -63,6 +63,11 @@ ColumnLayout {
         return (oneLine ? besideDate(d) : 0) + dateMetrics.advanceWidth(both) <= dayWidth ? both : date;
     }
 
+    // Below each other, the first day and each Monday have the number of their week.
+    function rowDate(d, index) {
+        return Tools.shortDate(d.date) + (index === 0 || Tools.isMonday(d.date) ? "  " + i18nc("The number of a week, in short", "W%1", Tools.weekNumber(d.date)) : "");
+    }
+
     // How high it would like to be, for the pop-up.
     readonly property real wantedHeight: (navInBar ? 0 : nav.implicitHeight + spacing)
         + (empty ? Kirigami.Units.gridUnit * 9
@@ -400,7 +405,7 @@ ColumnLayout {
                         }
                         ColumnLayout {
                             visible: !dayRow.modelData.line
-                            Layout.preferredWidth: Kirigami.Units.gridUnit * 3 * week.zoom
+                            Layout.preferredWidth: Math.max(Kirigami.Units.gridUnit * 3 * week.zoom, ...week.days.map((d, i) => dateMetrics.advanceWidth(week.rowDate(d, i)) + Kirigami.Units.smallSpacing))
                             Layout.alignment: Qt.AlignTop
                             spacing: 0
                             PlasmaComponents3.Label {
@@ -410,7 +415,7 @@ ColumnLayout {
                                 color: week.dayColor(dayRow.modelData)
                             }
                             PlasmaComponents3.Label {
-                                text: Tools.shortDate(dayRow.modelData.date)
+                                text: week.rowDate(dayRow.modelData, dayRow.index)
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize * week.zoom
                                 color: Kirigami.Theme.disabledTextColor
                             }

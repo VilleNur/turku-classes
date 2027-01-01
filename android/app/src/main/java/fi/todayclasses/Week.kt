@@ -54,10 +54,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.IsoFields
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** Settings and calculations of the week view; the same rules as in the Plasma widget, except that a free weekend at the end has no lines. */
+/** Settings and calculations of the week view; the same rules as in the Plasma widget. */
 object Week {
     const val LINE = "line"
     const val SHOW = "show"
@@ -92,6 +96,49 @@ object Week {
     fun longDate(iso: String, year: Int) = shortDate(iso) + iso.take(4).let { if (it.toInt() == year) "" else it }
 
     fun shortDate(iso: String) = iso.split("-").let { "${it[2].toInt()}.${it[1].toInt()}." }
+
+    /** The ISO number of the week, as in Finnish calendars. */
+    fun number(iso: String) = LocalDate.parse(iso).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+    fun isMonday(iso: String) = LocalDate.parse(iso).dayOfWeek == DayOfWeek.MONDAY
+
+    /** Words that course names often end with. */
+    private val LAST_WORDS = Regex("^(seminaar|menetelm|tekniik|tie[dt]e|harjoitu|perust|suunnittel|järjestelm|tutkimu|kurssi|kemia|fysiikka|biologia|historia|teoria|työ)", RegexOption.IGNORE_CASE)
+    private const val OWN_BREAK = "-–/"
+
+    /**
+     * Where to break [word] so that [fits] accepts the part before it: after its own hyphen or slash, or else before a consonant and a vowel,
+     * as in Finnish. 0 if nowhere; codes such as "DTEK2042" stay whole. When two parts are enough, before one of [LAST_WORDS] or else nearest to the middle.
+     */
+    private fun breakPoint(word: String, fits: (String) -> Boolean): Int {
+        fun vowel(c: Char) = c.lowercaseChar() in "aeiouyåäöéü"
+        fun best(good: (Int) -> Boolean): Int {
+            val at = (word.length - 3 downTo 3).filter { good(it) && fits(word.take(it)) }
+            return at.filter { fits(word.drop(it)) }.minByOrNull { if (LAST_WORDS.containsMatchIn(word.drop(it))) 0f else 1 + abs(it - word.length / 2f) } ?: at.firstOrNull() ?: 0
+        }
+        val own = best { word[it - 1] in OWN_BREAK }
+        return if (own > 0 || word.any { it in '0'..'9' }) own else best { word[it - 1].isLetter() && word[it].isLetter() && !vowel(word[it]) && vowel(word[it + 1]) }
+    }
+
+    /**
+     * A name for a narrow box, and its scale: a little smaller when that keeps its words whole, but not so that it is seen. Otherwise words that are
+     * longer than a line are broken with a hyphen; Android doesn't break lines at soft hyphens. [fits] takes a text and a scale.
+     */
+    fun wholeWords(name: String, fits: (String, Float) -> Boolean): Pair<String, Float> {
+        val words = name.split(' ')
+        listOf(1f, 0.95f).firstOrNull { scale -> words.all { fits(it, scale) } }?.let { return name to it }
+        return words.joinToString(" ") { word ->
+            var rest = word
+            buildString {
+                while (!fits(rest, 1f)) {
+                    val at = breakPoint(rest) { fits("$it-", 1f) }
+                    if (at == 0) break
+                    append(rest.take(at)).append(if (rest[at - 1] in OWN_BREAK) "\n" else "-\n")
+                    rest = rest.drop(at)
+                }
+                append(rest)
+            }
+        } to 1f
+    }
 
     /** The days to draw, each with whether it is only a thin line. One that has a class is always a whole day. Lines at the end would look like a scrollbar. */
     fun shown(days: List<WeekDay>, weekend: String): List<Pair<WeekDay, Boolean>> =
@@ -160,10 +207,12 @@ internal fun WeekDays(week: WeekPage, weekend: String, condense: Boolean, compac
     Column(Modifier.fillMaxSize()) {
         if (!compact) week.first?.let { LaterNotice(it, 7.dp, Modifier.fillMaxWidth().padding(16.dp, 2.dp, 16.dp, 8.dp)) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val hours = with(LocalDensity.current) { 12.sp.toDp() } * 2
+            // "W12" is wider than an hour.
+            val hours = with(LocalDensity.current) { 12.sp.toDp() } * if (Week.number(days.firstOrNull()?.first?.date ?: week.days[0].date) < 10) 2f else 2.6f
             val whole = days.count { !it.second }
             val needed = with(LocalDensity.current) { 12.sp.toDp() } * 6   // for one day
-            if ((maxWidth - 24.dp - hours - LINE_ROOM * (days.size - whole)) / whole >= needed) Columns(week, days, if (condense) Week.freeHours(week.days) else emptyList(), hours, compact, open) else Rows(days, week.from > 0, open)
+            val room = (maxWidth - 24.dp - hours - LINE_ROOM * (days.size - whole)) / whole
+            if (room >= needed) Columns(week, days, if (condense) Week.freeHours(week.days) else emptyList(), hours, room - GAP, compact, open) else Rows(days, week.from > 0, open)
         }
     }
 }
@@ -178,7 +227,8 @@ internal fun LaterNotice(first: Later, space: Dp, modifier: Modifier) {
     }
 }
 
-private val LINE_ROOM = 5.dp
+private val GAP = 3.dp   // between the days
+private val LINE_ROOM = GAP + 2.dp
 
 @Composable
 private fun NoClasses(week: WeekPage, goTo: (Int) -> Unit) {
@@ -190,10 +240,10 @@ private fun NoClasses(week: WeekPage, goTo: (Int) -> Unit) {
 }
 
 @Composable
-private fun DayName(d: WeekDay, later: Boolean, modifier: Modifier = Modifier, oneLine: Boolean = false) {
+private fun DayName(d: WeekDay, later: Boolean, modifier: Modifier = Modifier, oneLine: Boolean = false, dateText: String = d.shortDate) {
     val c = MaterialTheme.colorScheme
     val name = @Composable { m: Modifier -> Text(d.name, m, color = if (d.daysAway == 0) c.primary else if (later) dayColor(true) else c.onSurface, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1) }
-    val date = @Composable { m: Modifier -> Text(d.shortDate, m, color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+    val date = @Composable { m: Modifier -> Text(dateText, m, color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
     if (oneLine) Row(modifier) { name(Modifier.alignByBaseline().padding(end = 5.dp)); date(Modifier.alignByBaseline()) }
     else Column(modifier) { name(Modifier); date(Modifier) }
 }
@@ -204,12 +254,17 @@ private fun FreeLine(d: WeekDay, modifier: Modifier) =
     Box(modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)).semantics { contentDescription = "${d.weekday} ${d.shortDate}: no classes" })
 
 @Composable
-private fun Rows(days: List<Pair<WeekDay, Boolean>>, later: Boolean, open: (Item) -> Unit) =
+private fun Rows(days: List<Pair<WeekDay, Boolean>>, later: Boolean, open: (Item) -> Unit) {
+    // The first day and each Monday have the number of their week.
+    fun dateText(d: WeekDay) = if (d.date == days[0].first.date || Week.isMonday(d.date)) "${d.shortDate}  W${Week.number(d.date)}" else d.shortDate
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelMedium
+    val nameWidth = with(LocalDensity.current) { maxOf(14.sp.toDp() * 4, days.maxOf { measurer.measure(dateText(it.first), style).size.width }.toDp() + 8.dp) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 32.dp), Arrangement.spacedBy(10.dp)) {
         days.forEach { (d, line) ->
             if (line) FreeLine(d, Modifier.fillMaxWidth().height(3.dp))
             else Row(verticalAlignment = if (d.slots.isEmpty()) Alignment.CenterVertically else Alignment.Top) {
-                DayName(d, later, Modifier.width(with(LocalDensity.current) { 14.sp.toDp() } * 4))
+                DayName(d, later, Modifier.width(nameWidth), dateText = dateText(d))
                 Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                     if (d.slots.isEmpty()) Text("No classes", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     d.slots.forEach { ClassBlock(it, Modifier.fillMaxWidth()) { open(it.item) } }
@@ -217,20 +272,35 @@ private fun Rows(days: List<Pair<WeekDay, Boolean>>, later: Boolean, open: (Item
             }
         }
     }
+}
 
 @Composable
-private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: List<IntRange>, hourWidth: Dp, compact: Boolean, open: (Item) -> Unit) = Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp)) {
-    val gap = Arrangement.spacedBy(3.dp)
+private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: List<IntRange>, hourWidth: Dp, dayWidth: Dp, compact: Boolean, open: (Item) -> Unit) = Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp)) {
+    val gap = Arrangement.spacedBy(GAP)
     val line = 2.dp
     val textHeight = with(LocalDensity.current) { 16.sp.toDp() }
-    Row(Modifier.fillMaxWidth().padding(start = hourWidth, bottom = 4.dp), gap) {
-        days.forEach { (d, thin) ->
+    val measurer = rememberTextMeasurer()
+    val type = MaterialTheme.typography
+    val dayRoom = with(LocalDensity.current) { dayWidth.toPx() }
+    val besides = with(LocalDensity.current) { 5.dp.toPx() }
+    // A new week in the middle has its number too, if it fits.
+    fun dateText(d: WeekDay, index: Int): String {
+        val both = "${d.shortDate}  W${Week.number(d.date)}"
+        if (index == 0 || !Week.isMonday(d.date)) return d.shortDate
+        val name = if (compact) measurer.measure(d.name, type.titleSmall.copy(fontWeight = FontWeight.Bold)).size.width + besides else 0f
+        return if (name + measurer.measure(both, type.labelMedium).size.width <= dayRoom) both else d.shortDate
+    }
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        val number = Week.number(days[0].first.date)
+        Text("W$number", Modifier.width(hourWidth).alignByBaseline().padding(end = if (number < 10) 6.dp else 3.dp).semantics { contentDescription = "Week $number" },
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, style = type.labelMedium, maxLines = 1, softWrap = false)
+        Row(Modifier.weight(1f).alignByBaseline(), gap) { days.forEachIndexed { index, (d, thin) ->
             if (thin) Spacer(Modifier.width(line))
             else Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                DayName(d, week.from > 0, oneLine = compact)
+                DayName(d, week.from > 0, oneLine = compact, dateText = dateText(d, index))
                 d.slots.filter { it.item.allDay }.forEach { ClassBlock(it, Modifier.fillMaxWidth().height(textHeight + 4.dp), lines = 1) { open(it.item) } }
             }
-        }
+        } }
     }
     val hours = Week.hours(days.map { it.first })
     val count = hours.last - hours.first
@@ -283,15 +353,14 @@ private val BAR = 3.dp
 private val SIDE = 5.dp
 private val DOT = 15.dp   // with the space around it
 
-/** [style], up to a sixth smaller when that keeps the longest word of [text] whole. Otherwise its end, or only its comma, would begin the next line. */
+/** [text] and [style] for a box of [width], as [Week.wholeWords] says. */
 @Composable
-private fun wholeWords(text: String, style: TextStyle, width: Dp): TextStyle {
+private fun wholeWords(text: String, style: TextStyle, width: Dp): Pair<String, TextStyle> {
     val measurer = rememberTextMeasurer()
     val room = with(LocalDensity.current) { width.toPx() }
     return remember(measurer, text, style, room) {
-        val words = text.split(' ')
-        listOf(1f, 0.95f, 0.9f, 0.85f).map { style.copy(fontSize = style.fontSize * it) }
-            .firstOrNull { s -> words.all { measurer.measure(it, s, softWrap = false).size.width <= room } } ?: style
+        fun scaled(scale: Float) = style.copy(fontSize = style.fontSize * scale)
+        Week.wholeWords(text) { t, scale -> measurer.measure(t, scaled(scale), softWrap = false).size.width <= room }.let { (t, scale) -> t to scaled(scale) }
     }
 }
 
@@ -318,11 +387,12 @@ private fun ClassBlock(slot: Slot, modifier: Modifier, lines: Int? = null, width
     m = m.clickable(onClickLabel = "Details", onClick = open).semantics(mergeDescendants = true) { contentDescription = said.filter { it.isNotEmpty() }.joinToString(", ") }
     val name = (if (i.important) "★ " else "") + slot.name
     val nameStyle = (if (lines == null) MaterialTheme.typography.bodyMedium else small).copy(fontWeight = FontWeight.Bold)
+    val (shown, shownStyle) = if (width == null) name to nameStyle else wholeWords(name, nameStyle, width - BAR - SIDE * 2 - if (i.change.isNotEmpty()) DOT else 0.dp)
     Row(if (lines == null) m.height(IntrinsicSize.Min) else m) {
         Column(Modifier.width(BAR).fillMaxHeight()) { colours.ifEmpty { listOf(colour) }.forEach { Box(Modifier.weight(1f).fillMaxWidth().background(it)) } }
         Column(Modifier.weight(1f).padding(horizontal = SIDE, vertical = if (lines == null) 5.dp else 2.dp)) {
             Text(
-                name, style = if (width == null) nameStyle else wholeWords(name, nameStyle, width - BAR - SIDE * 2 - if (i.change.isNotEmpty()) DOT else 0.dp), overflow = TextOverflow.Ellipsis,
+                shown, style = shownStyle, overflow = TextOverflow.Ellipsis,
                 textDecoration = if (i.cancelled) TextDecoration.LineThrough else null,
                 maxLines = if (lines == null) 2 else max(1, lines - (if (room) 1 else 0) - if (lines > 3) 1 else 0),
             )
