@@ -88,6 +88,9 @@ object Week {
     /** The page with the day that is [away] days from today. */
     fun page(away: Int, start: Int, days: Int) = if (start == 0) away / days else if (away < start) 0 else 1 + (away - start) / days
 
+    /** "2027-01-05" as "5.1.", or "5.1.2027" when [year] is another one. */
+    fun longDate(iso: String, year: Int) = shortDate(iso) + iso.take(4).let { if (it.toInt() == year) "" else it }
+
     fun shortDate(iso: String) = iso.split("-").let { "${it[2].toInt()}.${it[1].toInt()}." }
 
     /** The days to draw, each with whether it is only a thin line. One that has a class is always a whole day. Lines at the end would look like a scrollbar. */

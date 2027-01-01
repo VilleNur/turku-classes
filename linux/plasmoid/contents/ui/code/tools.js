@@ -84,10 +84,10 @@ function badge(secs) {
     return Math.floor(m / 60) + "h";
 }
 
-// "11.1.2027"
-function date(ts) {
+// "11.1.", or "11.1.2027" when that isn't the year now
+function date(ts, year) {
     const d = new Date(ts * 1000);
-    return d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear();
+    return longDate(d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(), year);
 }
 
 // "2027-01-31" and 1 → "2027-02-01"
@@ -107,9 +107,9 @@ function styled(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
 }
 
-// "2027-01-05" -> "5.1.2027"
-function longDate(iso) {
-    return shortDate(iso) + iso.slice(0, 4);
+// "2027-01-05" -> "5.1.", or "5.1.2027" when that isn't the year now
+function longDate(iso, year) {
+    return shortDate(iso) + (Number(iso.slice(0, 4)) === (year || new Date().getFullYear()) ? "" : iso.slice(0, 4));
 }
 
 // The days to draw in the week view. A weekend day without classes can be a thin line or left out;
@@ -207,8 +207,8 @@ function lanes(items) {
 }
 
 // The day, time and room of a hidden class. No i18n in this file, so the words come from outside.
-function hiddenWhen(h, allDay) {
-    return [h.weekday + " " + longDate(h.date), h.all_day ? allDay : h.start + "–" + h.end, h.room].filter(s => s !== "").join(" · ");
+function hiddenWhen(h, allDay, year) {
+    return [h.weekday + " " + longDate(h.date, year), h.all_day ? allDay : h.start + "–" + h.end, h.room].filter(s => s !== "").join(" · ");
 }
 
 // Hides Plasma's hover box at once. By itself it stays for 0.2 s after a click and covers the pop-up.

@@ -83,7 +83,7 @@ pub struct Day {
     pub weekday: String,
     /// "Today", "Tomorrow" or the weekday name.
     pub label: String,
-    /// "Today · 15.12."; from a week ahead "Friday · 15.1. · in 19 days"
+    /// "Today · 15.12."; from a week ahead "Friday · 15.1.2027 · in 19 days", with the year only when it is another one
     pub heading: String,
     /// Calendar days from today.
     pub days_away: i64,
@@ -232,6 +232,11 @@ fn weekday(date: NaiveDate) -> String {
     date.format("%A").to_string()
 }
 
+/// "15.1.", or "15.1.2027" when that isn't the year of `today`.
+pub fn short_date(date: NaiveDate, today: NaiveDate) -> String {
+    date.format(if date.year() == today.year() { "%-d.%-m." } else { "%-d.%-m.%Y" }).to_string()
+}
+
 fn label(date: NaiveDate, today: NaiveDate) -> String {
     match (date - today).num_days() {
         0 => "Today".to_string(),
@@ -282,7 +287,7 @@ pub fn build_days(sources: &[Source], only_mine: bool, all: bool, now: DateTime<
             let label = label(date, today);
             Day {
                 date: date.format("%Y-%m-%d").to_string(),
-                heading: format!("{label} · {}{}", date.format("%-d.%-m."), if far { format!(" · in {days_away} days") } else { String::new() }),
+                heading: format!("{label} · {}{}", short_date(date, today), if far { format!(" · in {days_away} days") } else { String::new() }),
                 days_away,
                 far,
                 weekday: weekday(date),
@@ -541,7 +546,7 @@ mod tests {
         let days = build_days(&[source("1", true, "", occs)], false, false, now, tz, 5);
         assert_eq!((days[0].far, days[0].heading.as_str()), (false, "Thursday · 24.12."));
         assert_eq!((days[1].far, days[1].heading.as_str()), (true, "Friday · 25.12. · in 7 days"));
-        assert_eq!((days[2].days_away, days[2].heading.as_str()), (28, "Friday · 15.1. · in 28 days"));
+        assert_eq!((days[2].days_away, days[2].heading.as_str()), (28, "Friday · 15.1.2027 · in 28 days"));
         assert_eq!(days[2].label, "Friday"); // the Stream Deck key adds the date itself
     }
 

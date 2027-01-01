@@ -579,7 +579,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
     match o.cmd.as_str() {
         "status" => {
             println!("Time zone:  {}", tz.name());
-            let fmt = |t: Option<i64>| t.map(|t| ics::at(t, tz).format("%-d.%-m.%Y %H:%M").to_string()).unwrap_or_else(|| "never".into());
+            let fmt = |t: Option<i64>| t.map(|t| format!("{} {}", fmt_day(t), ics::at(t, tz).format("%H:%M"))).unwrap_or_else(|| "never".into());
             if cfg.calendars.is_empty() {
                 println!("Calendars:  none yet (todayclasses set-url)");
             }
@@ -664,7 +664,8 @@ fn read_stdin_or(text: &Option<String>, hint: &str) -> Result<String, String> {
 }
 
 fn fmt_day(ts: i64) -> String {
-    ics::at(ts, store::system_tz()).format("%-d.%-m.%Y").to_string()
+    let day = |t| ics::at(t, store::system_tz()).date_naive();
+    agenda::short_date(day(ts), day(Utc::now().timestamp()))
 }
 
 fn added_summary(a: &added::AddedCourse, now: i64) -> serde_json::Value {

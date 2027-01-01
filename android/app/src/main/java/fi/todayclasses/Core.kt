@@ -13,6 +13,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.time.LocalDate
 import java.time.ZoneId
 
 data class Item(
@@ -49,8 +50,9 @@ data class HiddenEntry(
     val title: String, val course: Boolean, val calendarIds: List<String>, val sessions: Int, val startTs: Long,
     val date: String, val weekday: String, val start: String, val end: String, val allDay: Boolean, val room: String,
 ) {
-    val text: String get() {
-        val day = "$weekday ${Week.shortDate(date)}${date.take(4)}"
+    /** [year]: the one now. */
+    fun text(year: Int): String {
+        val day = "$weekday ${Week.longDate(date, year)}"
         return if (course) "Whole course · " + (if (sessions == 1) "1 class to come, on " else "$sessions classes to come, next on ") + day
         else listOf(day, if (allDay) "All day" else "$start–$end", room).filter { it.isNotEmpty() }.joinToString(" · ")
     }
@@ -61,7 +63,7 @@ data class WeekDay(val date: String, val weekday: String, val label: String, val
     val name get() = if (daysAway == 0) "Today" else weekday.take(3)
     /** "2027-01-05" as "5.1." */
     val shortDate get() = Week.shortDate(date)
-    val heading get() = "$label · $shortDate"
+    val heading get() = "$label · " + Week.longDate(date, LocalDate.parse(date).minusDays(daysAway.toLong()).year)
 }
 /** The first day with a class after a week. */
 data class Later(val date: String, val weekday: String, val daysAway: Int)

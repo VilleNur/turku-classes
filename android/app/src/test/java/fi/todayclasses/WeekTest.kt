@@ -91,5 +91,7 @@ class WeekTest {
     @Test
     fun datesAreShort() {
         assertEquals("Saturday · 16.1.", day(true).heading)
+        // Seen from December.
+        assertEquals("Saturday · 16.1.2027", day(true).copy(daysAway = 16).heading)
     }
 }

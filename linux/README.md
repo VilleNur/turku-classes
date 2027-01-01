@@ -159,7 +159,7 @@ to see your day whenever a terminal opens.
 
 - Finished classes and empty days are hidden. Headings show *Today · 15.12.*,
   *Tomorrow · …*, then the weekday. Days a week or more ahead also say how far they are
-  (*Friday · 15.1. · in 19 days*) in another color, and when nothing comes before them
+  (*Friday · 15.1.2027 · in 19 days*) in another color, and when nothing comes before them
   the widget says *Next class Friday 15.1.*
 - Days shown can be **Automatic** or 1–5. Automatic shows the first two teaching
   days, then adds more as long as they fit completely. Later classes are found

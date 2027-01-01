@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** Everything that is known about one class, and what can be done to it. [low]: on a phone on its side, where there is no height for three buttons. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,7 +107,7 @@ internal fun HiddenScreen(close: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(h.title)
-                        Text(h.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(h.text(LocalDate.now().year), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton({ show(h) }, Modifier.semantics { contentDescription = "Show again: ${h.title}" }) { Text("Show again") }
                 }

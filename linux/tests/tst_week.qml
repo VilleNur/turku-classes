@@ -19,13 +19,15 @@ TestCase {
     }
     function test_hiddenWhen() {
         const h = { weekday: "Friday", date: "2027-01-15", start: "10:15", end: "12:00", all_day: false, room: "R1" };
-        compare(Tools.hiddenWhen(h, "All day"), "Friday 15.1.2027 · 10:15–12:00 · R1");
-        compare(Tools.hiddenWhen(Object.assign({}, h, { all_day: true, room: "" }), "All day"), "Friday 15.1.2027 · All day");
+        compare(Tools.hiddenWhen(h, "All day", 2026), "Friday 15.1.2027 · 10:15–12:00 · R1");
+        compare(Tools.hiddenWhen(Object.assign({}, h, { all_day: true, room: "" }), "All day", 2027), "Friday 15.1. · All day");
     }
 
     function test_dates() {
-        compare([Tools.shortDate("2027-01-05"), Tools.longDate("2027-01-05"), Tools.longDate("2026-12-31")], ["5.1.", "5.1.2027", "31.12.2026"]);
-        compare(Tools.date(new Date(2027, 0, 5, 12).getTime() / 1000), "5.1.2027");
+        compare([Tools.shortDate("2027-01-05"), Tools.longDate("2027-01-05", 2027), Tools.longDate("2026-12-31", 2027)], ["5.1.", "5.1.", "31.12.2026"]);
+        compare(Tools.date(new Date(2027, 0, 5, 12).getTime() / 1000, 2026), "5.1.2027");
+        const now = new Date();
+        compare(Tools.date(now.getTime() / 1000), now.getDate() + "." + (now.getMonth() + 1) + ".");
         compare(Tools.when(new Date(2025, 0, 5, 9, 3).getTime() / 1000), "5.1. 09:03");
     }
 
