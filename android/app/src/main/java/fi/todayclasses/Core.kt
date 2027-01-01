@@ -61,7 +61,7 @@ data class WeekDay(val date: String, val weekday: String, val label: String, val
     val name get() = if (daysAway == 0) "Today" else weekday.take(3)
     /** "2027-01-05" as "5.1." */
     val shortDate get() = Week.shortDate(date)
-    val heading get() = "$label · $shortDate${date.take(4)}"
+    val heading get() = "$label · $shortDate"
 }
 /** The first day with a class after a week. */
 data class Later(val date: String, val weekday: String, val daysAway: Int)

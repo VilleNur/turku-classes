@@ -83,7 +83,7 @@ pub struct Day {
     pub weekday: String,
     /// "Today", "Tomorrow" or the weekday name.
     pub label: String,
-    /// "Today · 15.12.2026"; from a week ahead "Friday · 15.1.2027 · in 19 days"
+    /// "Today · 15.12."; from a week ahead "Friday · 15.1. · in 19 days"
     pub heading: String,
     /// Calendar days from today.
     pub days_away: i64,
@@ -282,7 +282,7 @@ pub fn build_days(sources: &[Source], only_mine: bool, all: bool, now: DateTime<
             let label = label(date, today);
             Day {
                 date: date.format("%Y-%m-%d").to_string(),
-                heading: format!("{label} · {}{}", date.format("%-d.%-m.%Y"), if far { format!(" · in {days_away} days") } else { String::new() }),
+                heading: format!("{label} · {}{}", date.format("%-d.%-m."), if far { format!(" · in {days_away} days") } else { String::new() }),
                 days_away,
                 far,
                 weekday: weekday(date),
@@ -517,7 +517,7 @@ mod tests {
         ];
         let days = build_days(&[source("1", true, "", occs.clone())], false, false, now, tz, 5);
         assert_eq!(days.len(), 2);
-        assert_eq!(days[0].heading, "Today · 15.12.2026");
+        assert_eq!(days[0].heading, "Today · 15.12.");
         assert_eq!(days[0].items.len(), 1);
         assert!(days[0].items[0].ongoing);
         assert_eq!(days[1].label, "Friday");
@@ -539,9 +539,9 @@ mod tests {
             timed("Far", "2027-01-15 10:15", "2027-01-15 12:00"),
         ];
         let days = build_days(&[source("1", true, "", occs)], false, false, now, tz, 5);
-        assert_eq!((days[0].far, days[0].heading.as_str()), (false, "Thursday · 24.12.2026"));
-        assert_eq!((days[1].far, days[1].heading.as_str()), (true, "Friday · 25.12.2026 · in 7 days"));
-        assert_eq!((days[2].days_away, days[2].heading.as_str()), (28, "Friday · 15.1.2027 · in 28 days"));
+        assert_eq!((days[0].far, days[0].heading.as_str()), (false, "Thursday · 24.12."));
+        assert_eq!((days[1].far, days[1].heading.as_str()), (true, "Friday · 25.12. · in 7 days"));
+        assert_eq!((days[2].days_away, days[2].heading.as_str()), (28, "Friday · 15.1. · in 28 days"));
         assert_eq!(days[2].label, "Friday"); // the Stream Deck key adds the date itself
     }
 

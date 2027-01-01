@@ -2,16 +2,20 @@ package fi.todayclasses
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -34,14 +38,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
-/** Everything that is known about one class, and what can be done to it. */
+/** Everything that is known about one class, and what can be done to it. [low]: on a phone on its side, where there is no height for three buttons. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ClassDetails(day: String, i: Item, several: Boolean, close: () -> Unit, mark: () -> Unit, hideClass: () -> Unit, hideCourse: () -> Unit) {
+internal fun ClassDetails(day: String, i: Item, several: Boolean, low: Boolean, close: () -> Unit, mark: () -> Unit, hideClass: () -> Unit, hideCourse: () -> Unit) {
     val facts = listOf(
         "Changed in the last week" to i.change,
         "Day" to day,
@@ -64,12 +69,15 @@ internal fun ClassDetails(day: String, i: Item, several: Boolean, close: () -> U
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                FilledTonalButton(mark, Modifier.fillMaxWidth()) { Text(if (i.important) "Remove the important mark" else "★ Mark as important") }
+            val buttons = @Composable { m: Modifier ->
+                val space = if (low) PaddingValues(10.dp, 8.dp) else ButtonDefaults.ContentPadding
+                FilledTonalButton(mark, m, contentPadding = space) { Text(if (i.important) "Remove the important mark" else "★ Mark as important", textAlign = TextAlign.Center) }
                 // No use while the whole course is hidden.
-                if (i.classHidden || !i.courseHidden) OutlinedButton(hideClass, Modifier.fillMaxWidth()) { Text(if (i.classHidden) "Show this class again" else "Hide this class") }
-                OutlinedButton(hideCourse, Modifier.fillMaxWidth()) { Text(if (i.courseHidden) "Show the whole course again" else "Hide the whole course") }
+                if (i.classHidden || !i.courseHidden) OutlinedButton(hideClass, m, contentPadding = space) { Text(if (i.classHidden) "Show this class again" else "Hide this class", textAlign = TextAlign.Center) }
+                OutlinedButton(hideCourse, m, contentPadding = space) { Text(if (i.courseHidden) "Show the whole course again" else "Hide the whole course", textAlign = TextAlign.Center) }
             }
+            if (low) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) { buttons(Modifier.weight(1f).fillMaxHeight()) }
+            else Column(Modifier.fillMaxWidth().padding(top = 4.dp)) { buttons(Modifier.fillMaxWidth()) }
         }
     }
 }

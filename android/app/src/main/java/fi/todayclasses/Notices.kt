@@ -69,7 +69,10 @@ object Notices {
     }
 
     private fun show(ctx: Context, tag: String, channel: String, title: String, text: String, until: Long? = null) {
-        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val app = Intent(ctx, MainActivity::class.java)
+        // A reminder opens its class. Each needs an intent of its own, and extras alone don't make one different.
+        if (channel == REMINDERS) app.setIdentifier(tag).putExtra(MainActivity.CLASS, tag)
+        val open = PendingIntent.getActivity(ctx, 0, app, PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_notice)
             .setColor(0xFFE2600A.toInt())

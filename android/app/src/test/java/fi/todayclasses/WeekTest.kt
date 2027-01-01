@@ -19,6 +19,16 @@ class WeekTest {
     }
 
     @Test
+    fun aFreeWeekendAtTheEndHasNoLines() {
+        val end = listOf(day(false, slot(600, 700)), day(true), day(true))
+        assertEquals(1, Week.shown(end, Week.LINE).size)
+        assertEquals(3, Week.shown(end, Week.SHOW).size)
+        assertEquals(listOf(true, true, false), Week.shown(end.reversed(), Week.LINE).map { it.second })
+        // Only the Sunday after a Saturday with a class.
+        assertEquals(listOf(false, false), Week.shown(listOf(end[0], day(true, slot(600, 700)), day(true)), Week.LINE).map { it.second })
+    }
+
+    @Test
     fun thePagesSkipDaysThatAreKnownToBeEmpty() {
         fun starts(start: Int) = (0..3).map { Week.from(it, start, 7) }
         assertEquals(listOf(0, 7, 14, 21), starts(0))
@@ -80,6 +90,6 @@ class WeekTest {
 
     @Test
     fun datesAreShort() {
-        assertEquals("Saturday · 16.1.2027", day(true).heading)
+        assertEquals("Saturday · 16.1.", day(true).heading)
     }
 }

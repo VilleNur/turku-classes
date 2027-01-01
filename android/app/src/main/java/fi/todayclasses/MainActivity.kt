@@ -112,14 +112,29 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
+    /** The class of the reminder that was tapped, until its details are open. */
+    private val asked = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        asked.value = intent.getStringExtra(CLASS)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Not again when the phone is turned, or when the app is opened from the recent ones.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) asked.value = intent.getStringExtra(CLASS)
         enableEdgeToEdge()
         Updates.schedule(this)
         setContent {
             val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
-            MaterialTheme(colors) { App() }
+            MaterialTheme(colors) { App(asked.value) { asked.value = null } }
         }
+    }
+
+    companion object {
+        /** Opens the app with the details of the class with this [Reminders.key]. */
+        const val CLASS = "class"
     }
 }
 
@@ -136,21 +151,30 @@ internal fun calendarColour(name: String): Color? = CalendarColours[name]?.let {
 internal suspend fun reload(ctx: Context, offline: Boolean = false, opened: Boolean = false) = Updates.redraw(ctx, Core.loadAgenda(ctx, offline, opened))
 
 @Composable
-private fun App() {
+private fun App(asked: String?, opened: () -> Unit) {
     var settings by rememberSaveable { mutableStateOf(false) }
     var hiddenList by rememberSaveable { mutableStateOf(false) }
     var showHidden by rememberSaveable { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(asked) {
+        if (asked != null) {
+            settings = false
+            hiddenList = false
+            open = asked
+            opened()
+        }
+    }
     BackHandler(settings || hiddenList) { if (hiddenList) hiddenList = false else settings = false }
     when {
         hiddenList -> HiddenScreen { hiddenList = false }
         settings -> SettingsScreen({ settings = false }, { hiddenList = true })
-        else -> AgendaScreen(showHidden, { showHidden = it }, { settings = true }, { hiddenList = true })
+        else -> AgendaScreen(open, { open = it }, showHidden, { showHidden = it }, { settings = true }, { hiddenList = true })
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, openSettings: () -> Unit, openHidden: () -> Unit) {
+private fun AgendaScreen(open: String?, setOpen: (String?) -> Unit, showHidden: Boolean, setShowHidden: (Boolean) -> Unit, openSettings: () -> Unit, openHidden: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val agenda by Core.agenda.collectAsStateWithLifecycle()
@@ -158,7 +182,6 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     var error by remember { mutableStateOf<String?>(null) }
     /** The same with the hidden classes, while they are shown. */
     var withHidden by remember { mutableStateOf<Agenda?>(null) }
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
     // On its side a phone has little height, so the bar is lower, and the week has all of its own texts in it.
@@ -227,7 +250,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     fun act(done: String? = null, undo: suspend () -> Unit = {}, block: suspend () -> Unit) {
         scope.launch {
             val problem = attempt { block(); load(offline = true) }
-            if (problem != null || done != null) open = null
+            if (problem != null || done != null) setOpen(null)
             snackbar.currentSnackbarData?.dismiss()
             if (problem != null) snackbar.showSnackbar(problem, withDismissAction = true)
             else if (done != null && snackbar.showSnackbar(done, "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) act(block = undo)
@@ -255,7 +278,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                     if (compact) {
                         nav()
-                        if (!tight || !problem) weeks[pager.currentPage + first]?.first?.let { LaterNotice(it, short = true, Modifier.padding(start = 8.dp)) }
+                        if (!tight || !problem) weeks[pager.currentPage + first]?.first?.let { LaterNotice(it, 4.dp, Modifier.padding(start = 8.dp)) }
                     }
                     Column(Modifier.weight(1f, fill = false).padding(start = if (compact) 16.dp else 0.dp)) {
                         if (!compact) Text("Vartti", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -313,7 +336,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
                             pages = if (w.later == null) page + 1 else maxOf(pages, Week.page(w.later.daysAway, from, weekDays) + 1)
                         } }
                     }
-                    weeks[page]?.let { w -> WeekDays(w, weekend, condense, compact, { open = Reminders.key(it) }) { days -> go(Week.page(days, from, weekDays) - first) } }
+                    weeks[page]?.let { w -> WeekDays(w, weekend, condense, compact, { setOpen(Reminders.key(it)) }) { days -> go(Week.page(days, from, weekDays) - first) } }
                 } }
                 a.days.isEmpty() -> Message("No upcoming classes", "Enjoy the free time.")
                 else -> LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp)) {
@@ -321,7 +344,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
                         item(d.heading) {
                             Text(d.heading, Modifier.padding(top = 18.dp, bottom = 6.dp), color = dayColor(d.far), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                         }
-                        items(d.items) { ClassRow(it, d.far, a.showBars) { open = Reminders.key(it) } }
+                        items(d.items) { ClassRow(it, d.far, a.showBars) { setOpen(Reminders.key(it)) } }
                     }
                 }
             }
@@ -338,7 +361,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
         ?: weeks.values.flatMap { it.days }.firstNotNullOfOrNull { d -> find(d.slots.map(Slot::item))?.let { d.heading to it } }
     found?.let { (day, i) ->
         ClassDetails(
-            day, i, a!!.several, { open = null },
+            day, i, a!!.several, onSide, { setOpen(null) },
             mark = { act { Core.setImportant(ctx, i, !i.important) } },
             hideClass = {
                 if (i.classHidden) act { Core.hideClass(ctx, i.title, i.startTs, false) }
@@ -415,7 +438,7 @@ private fun SettingsScreen(close: () -> Unit, openHidden: () -> Unit) {
 
     val courseRow: @Composable (Course) -> Unit = { c ->
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(c.title, color = if (c.hidden) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
                 val origin = when (c.origin) { "pasted" -> " · pasted"; "link" -> " · from a course link"; else -> if (agenda!!.calendars.size > 1) " · ${c.calendarName}" else "" }
                 Text("${if (c.sessions == 1) "1 class" else "${c.sessions} classes"} to come$origin" + if (c.hidden) " · hidden" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
