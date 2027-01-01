@@ -70,16 +70,16 @@ link, cache and hidden-course list.
 ### The week
 
 The week begins from today and moves on every day, so it always shows what is ahead. When these days have no classes, it opens
-on the next days that have, and a coloured band says how far they are: *Next class in 11 days · No classes before Monday 11.1.* The
-dates and day names of later days have that colour too. Set under *Appearance*:
+on the next days that have, and says how far they are: *Next class in 11 days*. The dates and day names of later days have another
+colour too. Above the hours is the number of the week, such as *W2*. A new week in the middle has its number beside its Monday, if it fits. Set under *Appearance*:
 
 - **Days:** 1 to 7, weekends included.
 - **When they have no classes:** open on the next classes (usual), or always begin from today.
-- **Weekend days without classes:** a thin line, like other days, or hidden. A Saturday or Sunday with a class is always shown.
+- **Weekend days without classes:** a thin line between other days (none at the end), like other days, or hidden. A Saturday or Sunday with a class is always shown.
 - **Free hours between classes:** two hours or more that are free on all the days shown are a narrow band, *12–14 · no classes*,
   so that the classes get more room. Click it to open those hours, and again to condense them. Or like other hours.
 
-The arrows on the right go to later days and back. From two steps ahead, a button beside them goes straight back to the first ones: **Today**, or
+The arrows go to later days and back. In the pop-up of a panel they are in the top bar, with the dates, and elsewhere above the days. From two steps ahead, a button beside them goes straight back to the first ones: **Today**, or
 **Back to 11.1.** when the week opened on later days. Days without classes tell when the next one is, with a button that goes there.
 Today's finished classes stay, but fainter, and a red line shows the time now. The days are columns, or below each other
 in a narrow widget: make it wider for columns. The tray's pop-up can be made larger by dragging its edge, but its size is shared by all tray icons.

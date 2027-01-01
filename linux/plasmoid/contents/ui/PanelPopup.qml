@@ -77,8 +77,29 @@ PlasmaExtras.Representation {
             anchors.fill: parent
             spacing: Kirigami.Units.smallSpacing
 
+            // The week's own row: first, so that the arrows stay in place.
+            RowLayout {
+                id: nav
+                visible: timetable.showWeek
+                spacing: 0
+                WeekArrows { week: timetable.week }
+                PlasmaComponents3.Label {
+                    Layout.leftMargin: Kirigami.Units.smallSpacing
+                    Layout.rightMargin: Kirigami.Units.smallSpacing
+                    text: timetable.week.dates
+                    color: root.weekOffset > 0 ? root.farColor : Kirigami.Theme.textColor
+                }
+                BarButton {
+                    visible: timetable.week.canJumpBack
+                    icon.name: "go-jump-today"
+                    text: timetable.week.jumpText
+                    onClicked: root.showWeekStart()
+                }
+            }
             Kirigami.Heading {
                 id: title
+                // How far the first class is says more than its name, which is right below.
+                readonly property string notice: timetable.showWeek ? timetable.week.notice : ""
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.smallSpacing
                 level: 5
@@ -86,14 +107,16 @@ PlasmaExtras.Representation {
                 fontSizeMode: Text.HorizontalFit
                 minimumPointSize: Kirigami.Theme.smallFont.pointSize
                 verticalAlignment: Text.AlignVCenter
-                text: root.barTitle
+                text: notice || root.barTitle
+                color: notice ? root.farColor : Kirigami.Theme.textColor
+                font.bold: notice !== ""
                 textFormat: Text.PlainText
                 maximumLineCount: 1
                 elide: Text.ElideRight
             }
             PlasmaComponents3.Label {
                 // Never at the cost of the title.
-                visible: text !== "" && title.implicitWidth + implicitWidth + buttons.implicitWidth + row.spacing * 4 <= row.width
+                visible: text !== "" && title.implicitWidth + implicitWidth + (nav.visible ? nav.implicitWidth : 0) + buttons.implicitWidth + row.spacing * 5 <= row.width
                 text: root.updatedAt ? i18n("Updated %1", root.updatedAt) : ""
                 color: Kirigami.Theme.disabledTextColor
                 font: Kirigami.Theme.smallFont

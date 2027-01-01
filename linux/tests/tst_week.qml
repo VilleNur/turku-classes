@@ -17,6 +17,11 @@ TestCase {
         compare(Tools.dayAfter("2027-03-27", 2), "2027-03-29");   // over the change to summer time
         compare(Tools.dayAfter("2027-01-31", 0), "2027-01-31");
     }
+    function test_weekNumber() {
+        const days = ["2026-12-31", "2027-01-01", "2027-01-03", "2027-01-04", "2027-01-11", "2026-01-01", "2025-12-28", "2025-12-29", "2021-01-03", "2024-12-30"];
+        compare(days.map(Tools.weekNumber), [53, 53, 53, 1, 2, 1, 52, 1, 53, 1]);
+        compare(["2027-01-03", "2027-01-04"].map(Tools.isMonday), [false, true]);
+    }
     function test_hiddenWhen() {
         const h = { weekday: "Friday", date: "2027-01-15", start: "10:15", end: "12:00", all_day: false, room: "R1" };
         compare(Tools.hiddenWhen(h, "All day", 2026), "Friday 15.1.2027 · 10:15–12:00 · R1");
@@ -61,6 +66,23 @@ TestCase {
         compare(seen("show"), [false, false, false]);
         compare(seen("hide"), [false, false]);   // the one with a class stays
         compare(Tools.weekDays(null, "line"), []);
+        // No lines at the end, where nothing comes after them.
+        compare(Tools.weekDays(days.slice(0, 2).concat([day(true, [])]), "line").length, 1);
+        compare(Tools.weekDays(days.slice(0, 2), "show").length, 2);
+        compare(Tools.weekDays([day(true, [])], "line"), []);
+    }
+
+    // `room` in letters, all of them as wide.
+    function test_wholeWords() {
+        const shown = (s, room) => { const r = Tools.wholeWords(s, (t, scale) => t.length * scale <= room); return [r.text.replace(/\u00ad/g, "~").replace(/\u200b/g, "_"), r.scale]; };
+        compare(shown("Linear Algebra", 7), ["Linear Algebra", 1]);
+        compare(shown("Tilastotiede", 11.5), ["Tilastotiede", 0.95]);
+        compare(shown("Tilastotiede", 11), ["Tilasto~tiede", 1]);
+        compare(shown("Tutkimusmenetelmät, kevät", 14), ["Tutkimus~menetelmät, kevät", 1]);
+        compare(shown("Yhteiskuntatieteellinen", 9), ["Yhteis~kuntatie~teellinen", 1]);
+        compare(shown("Kemia-seminaarityö", 12), ["Kemia-_seminaarityö", 1]);
+        compare(shown("DTEK20420000", 5), ["DTEK20420000", 1]);   // a code stays as it is
+        compare(shown("Kemia", 0), ["Kemia", 1]);   // before it has a width
     }
 
     function test_firstClasses() {

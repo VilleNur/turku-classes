@@ -40,6 +40,14 @@ Item {
         font.pointSize: Kirigami.Theme.smallFont.pointSize * block.zoom
     }
 
+    FontMetrics {
+        id: nameMetrics
+        font.family: Kirigami.Theme.defaultFont.family
+        font.pointSize: metrics.font.pointSize
+        font.bold: true
+    }
+    readonly property var shownName: Tools.wholeWords((item.important ? "★ " : "") + name, (s, scale) => nameMetrics.advanceWidth(s) * scale <= texts.width)
+
     // Not see-through: a line of the hours behind the text would look like a cancelled class.
     Rectangle {
         visible: !block.showTime && !block.item.all_day
@@ -80,9 +88,9 @@ Item {
 
         PlasmaComponents3.Label {
             width: parent.width
-            text: (block.item.important ? "★ " : "") + block.name
+            text: block.shownName.text
             textFormat: Text.PlainText
-            font.pointSize: metrics.font.pointSize
+            font.pointSize: metrics.font.pointSize * block.shownName.scale
             font.bold: true
             font.strikeout: block.item.cancelled
             wrapMode: Text.Wrap

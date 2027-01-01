@@ -35,6 +35,7 @@ ColumnLayout {
     property bool hiddenOpen: false
     readonly property bool timetable: ready && !openItem && !hiddenOpen
     readonly property bool ready: !root.errorText && !root.needsSetup && root.agenda !== null
+    readonly property alias week: weekView
     readonly property bool showWeek: timetable && root.weekView
     readonly property bool showList: timetable && !root.weekView && root.shownDays.length > 0
     readonly property real timetableHeight: ready && root.weekView ? weekView.wantedHeight
@@ -301,6 +302,7 @@ ColumnLayout {
             anchors.fill: parent
             visible: full.showWeek
             zoom: full.zoom
+            navInBar: root.onPanel
             onOpened: (item, day) => full.open(item, day)
         }
 

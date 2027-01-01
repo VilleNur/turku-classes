@@ -96,6 +96,18 @@ function dayAfter(iso, days) {
     return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
+// The ISO number of the week, as in Finnish calendars: the one of its Thursday. "2027-01-05" -> 1
+function weekNumber(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    const day = new Date(Date.UTC(y, m - 1, d));
+    day.setUTCDate(d + 4 - (day.getUTCDay() || 7));
+    return Math.ceil(((day - Date.UTC(day.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+}
+function isMonday(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 1;
+}
+
 // "2027-01-05" -> "5.1."
 function shortDate(iso) {
     const p = iso.split("-").map(Number);
@@ -113,7 +125,7 @@ function longDate(iso, year) {
 }
 
 // The days to draw in the week view. A weekend day without classes can be a thin line or left out;
-// one that has a class is always a whole day.
+// one that has a class is always a whole day. At the end, lines would look like a scrollbar.
 function weekDays(days, weekend) {
     const out = [];
     for (const d of days || []) {
@@ -121,7 +133,49 @@ function weekDays(days, weekend) {
         if (!small || weekend !== "hide")
             out.push(Object.assign({}, d, { line: small }));
     }
+    while (out.length > 0 && out[out.length - 1].line)
+        out.pop();
     return out;
+}
+
+// Where to break a word so that `fits` accepts the part before it: after its own hyphen or slash, or else before
+// a consonant and a vowel, as in Finnish. 0 if nowhere. Codes such as "DTEK2042" stay whole. When two parts are enough,
+// before a word that course names often end with, or else nearest to the middle: "Tutkimus-menetelmät", not "Tutkimusmene-telmät".
+const LAST_WORDS = /^(seminaar|menetelm|tekniik|tie[dt]e|harjoitu|perust|suunnittel|järjestelm|tutkimu|kurssi|kemia|fysiikka|biologia|historia|teoria|työ)/i;
+function breakPoint(word, fits) {
+    const vowel = c => "aeiouyåäöéü".includes(c.toLowerCase());
+    const letter = c => c.toLowerCase() !== c.toUpperCase();
+    const best = good => {
+        const at = [];
+        for (let i = word.length - 3; i >= 3; i--)
+            if (good(i) && fits(word.slice(0, i)))
+                at.push(i);
+        const off = i => LAST_WORDS.test(word.slice(i)) ? 0 : 1 + Math.abs(i - word.length / 2);
+        const two = at.filter(i => fits(word.slice(i))).sort((a, b) => off(a) - off(b));
+        return two[0] || at[0] || 0;
+    };
+    return best(i => "-–/".includes(word[i - 1]))
+        || (/[0-9]/.test(word) ? 0 : best(i => letter(word[i - 1]) && letter(word[i]) && !vowel(word[i]) && vowel(word[i + 1])));
+}
+
+// A name for a narrow box: { text, scale }. A little smaller when that keeps its words whole, but not so that it is seen. Otherwise words that
+// are longer than a line get soft hyphens, which are only seen where a line ends. `fits` takes a text and a scale.
+function wholeWords(name, fits) {
+    const words = name.split(" ");
+    for (const scale of [1, 0.95])
+        if (words.every(w => fits(w, scale)))
+            return { text: name, scale: scale };
+    return { text: words.map(w => {
+        let out = "", rest = w;
+        while (!fits(rest, 1)) {
+            const at = breakPoint(rest, p => fits(p + "-", 1));
+            if (at === 0)
+                break;
+            out += rest.slice(0, at) + ("-–/".includes(rest[at - 1]) ? "\u200b" : "\u00ad");
+            rest = rest.slice(at);
+        }
+        return out + rest;
+    }).join(" "), scale: 1 };
 }
 
 // The day of the first classes, when these days begin later than today and there are none before them; or null.
