@@ -150,33 +150,33 @@ internal fun WeekNav(page: Int, last: Boolean, week: WeekPage?, later: WeekPage?
     if (page > 1) TextButton({ go(0) }) { Text(later?.days?.firstOrNull()?.let { "Back to ${it.shortDate}" } ?: "Today") }
 }
 
-/** Some days as columns with hours, or below each other when there is no room for columns. */
+/** Some days as columns with hours, or below each other when there is no room for columns. [compact]: the screen is low, and its bar has the notice. */
 @Composable
-internal fun WeekDays(week: WeekPage, weekend: String, condense: Boolean, open: (Item) -> Unit, goTo: (daysAway: Int) -> Unit) {
+internal fun WeekDays(week: WeekPage, weekend: String, condense: Boolean, compact: Boolean, open: (Item) -> Unit, goTo: (daysAway: Int) -> Unit) {
     if (week.days.all { it.slots.isEmpty() }) return NoClasses(week, goTo)
     val days = Week.shown(week.days, weekend)
     Column(Modifier.fillMaxSize()) {
-        week.first?.let { LaterNotice(it) }
+        if (!compact) week.first?.let { LaterNotice(it, short = false, Modifier.fillMaxWidth().padding(16.dp, 2.dp, 16.dp, 8.dp)) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val hours = with(LocalDensity.current) { 12.sp.toDp() } * 2
             val whole = days.count { !it.second }
             val needed = with(LocalDensity.current) { 12.sp.toDp() } * 6   // for one day
-            if ((maxWidth - 24.dp - hours - LINE_ROOM * (days.size - whole)) / whole >= needed) Columns(week, days, if (condense) Week.freeHours(week.days) else emptyList(), hours, open) else Rows(days, week.from > 0, open)
+            if ((maxWidth - 24.dp - hours - LINE_ROOM * (days.size - whole)) / whole >= needed) Columns(week, days, if (condense) Week.freeHours(week.days) else emptyList(), hours, compact, open) else Rows(days, week.from > 0, open)
         }
     }
 }
 
-/** Says that these days are not this week. */
+/** Says that these days are not this week. [short]: without the date, which is beside it in the bar. */
 @Composable
-private fun LaterNotice(first: Later) {
+internal fun LaterNotice(first: Later, short: Boolean, modifier: Modifier) {
     val colour = dayColor(true)
     val text = buildAnnotatedString {
         withStyle(SpanStyle(colour, fontWeight = FontWeight.Bold)) { append(if (first.daysAway == 1) "Next class tomorrow" else "Next class in ${first.daysAway} days") }
-        append(" · No classes before ${first.weekday} ${Week.shortDate(first.date)}")
+        if (!short) append(" · No classes before ${first.weekday} ${Week.shortDate(first.date)}")
     }
-    Row(Modifier.fillMaxWidth().padding(16.dp, 2.dp, 16.dp, 8.dp).clip(RoundedCornerShape(6.dp)).background(colour.copy(alpha = 0.16f)).height(IntrinsicSize.Min)) {
+    Row(modifier.clip(RoundedCornerShape(6.dp)).background(colour.copy(alpha = 0.16f)).height(IntrinsicSize.Min)) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
-        Text(text, Modifier.padding(10.dp, 7.dp), style = MaterialTheme.typography.bodyMedium)
+        Text(text, Modifier.padding(10.dp, if (short) 4.dp else 7.dp), style = MaterialTheme.typography.bodyMedium, maxLines = if (short) 1 else Int.MAX_VALUE)
     }
 }
 
@@ -192,10 +192,12 @@ private fun NoClasses(week: WeekPage, goTo: (Int) -> Unit) {
 }
 
 @Composable
-private fun DayName(d: WeekDay, later: Boolean, modifier: Modifier = Modifier) = Column(modifier) {
+private fun DayName(d: WeekDay, later: Boolean, modifier: Modifier = Modifier, oneLine: Boolean = false) {
     val c = MaterialTheme.colorScheme
-    Text(d.name, color = if (d.daysAway == 0) c.primary else if (later) dayColor(true) else c.onSurface, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-    Text(d.shortDate, color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    val name = @Composable { m: Modifier -> Text(d.name, m, color = if (d.daysAway == 0) c.primary else if (later) dayColor(true) else c.onSurface, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1) }
+    val date = @Composable { m: Modifier -> Text(d.shortDate, m, color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+    if (oneLine) Row(modifier) { name(Modifier.alignByBaseline().padding(end = 5.dp)); date(Modifier.alignByBaseline()) }
+    else Column(modifier) { name(Modifier); date(Modifier) }
 }
 
 /** A weekend day without classes. */
@@ -219,7 +221,7 @@ private fun Rows(days: List<Pair<WeekDay, Boolean>>, later: Boolean, open: (Item
     }
 
 @Composable
-private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: List<IntRange>, hourWidth: Dp, open: (Item) -> Unit) = Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp)) {
+private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: List<IntRange>, hourWidth: Dp, compact: Boolean, open: (Item) -> Unit) = Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp)) {
     val gap = Arrangement.spacedBy(3.dp)
     val line = 2.dp
     val textHeight = with(LocalDensity.current) { 16.sp.toDp() }
@@ -227,7 +229,7 @@ private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: Li
         days.forEach { (d, thin) ->
             if (thin) Spacer(Modifier.width(line))
             else Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                DayName(d, week.from > 0)
+                DayName(d, week.from > 0, oneLine = compact)
                 d.slots.filter { it.item.allDay }.forEach { ClassBlock(it, Modifier.fillMaxWidth().height(textHeight + 4.dp), lines = 1) { open(it.item) } }
             }
         }
@@ -241,7 +243,7 @@ private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: Li
     val bandHeight = textHeight + 6.dp
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
         // All of the day when it fits, but never less than what a one-hour class needs for its name and room.
-        val hour = maxOf(textHeight * 2 + 6.dp, (maxHeight - 8.dp - bandHeight * bands.size) / (count - bands.sumOf { it.last - it.first }))
+        val hour = maxOf(textHeight * 2 + 6.dp, (maxHeight - 9.dp - bandHeight * bands.size) / (count - bands.sumOf { it.last - it.first }))
         fun at(minute: Int) = Week.place(minute, hours.first, bands, hour.value, bandHeight.value).dp
         Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 8.dp).height(at(hours.last * 60) + 1.dp)) {
             for (h in hours) if (bands.none { h > it.first && h < it.last }) {

@@ -161,11 +161,12 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
-    // On its side a phone has little height, so the dates go into the bar and the bar is lower.
+    // On its side a phone has little height, so the bar is lower, and the week has all of its own texts in it.
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.let { it.width.toDp() to it.height.toDp() } }
     val low = window.second < 480.dp
     // Half of an upright screen is low too, but not wide.
-    val turned = low && window.first >= 600.dp && Week.sideways(ctx)
+    val onSide = low && window.first >= 600.dp
+    val turned = onSide && Week.sideways(ctx)
     var chosen by remember { mutableStateOf(Week.on(ctx)) }
     /** The list was asked for on a phone on its side. Forgotten when the phone is upright again. */
     var listTurned by rememberSaveable { mutableStateOf(false) }
@@ -242,25 +243,34 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
         } }
     }
     val nav = @Composable { WeekNav(pager.currentPage, pager.currentPage >= pager.pageCount - 1, weeks[pager.currentPage + first], if (first > 0) weeks[first] else null, go) }
+    val compact = onSide && showWeek
+    val problem = agenda?.lastError != null || agenda?.warning != null
+    // On a small phone or with large text the bar has no room for everything: a problem comes first, and the time of the update last.
+    val tight = compact && window.first < with(LocalDensity.current) { 16.sp.toDp() } * 44
     Scaffold(
         topBar = {
             TopAppBar(
-                expandedHeight = if (low) 52.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
+                expandedHeight = if (compact) 48.dp else if (low) 52.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f, fill = false)) {
-                        Text("Vartti", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (compact) {
+                        nav()
+                        if (!tight || !problem) weeks[pager.currentPage + first]?.first?.let { LaterNotice(it, short = true, Modifier.padding(start = 8.dp)) }
+                    }
+                    Column(Modifier.weight(1f, fill = false).padding(start = if (compact) 16.dp else 0.dp)) {
+                        if (!compact) Text("Vartti", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val a = agenda
                         val sub = when {
                             error != null -> null
                             a?.lastError != null -> "Could not update: ${a.lastError}"
                             a?.warning != null -> "${a.warning}."
+                            tight -> null
                             a?.lastSuccess != null -> "Updated ${updated(a.lastSuccess)}"
                             else -> null
                         }
-                        if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = if (a?.lastError != null || a?.warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (low) 1 else 2)
+                        if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = if (problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (low) 1 else 2, overflow = TextOverflow.Ellipsis)
                     }
-                    if (low && showWeek) Box(Modifier.padding(start = 16.dp)) { nav() }
+                    if (low && showWeek && !compact) Box(Modifier.padding(start = 16.dp)) { nav() }
                     }
                 },
                 actions = {
@@ -303,7 +313,7 @@ private fun AgendaScreen(showHidden: Boolean, setShowHidden: (Boolean) -> Unit, 
                             pages = if (w.later == null) page + 1 else maxOf(pages, Week.page(w.later.daysAway, from, weekDays) + 1)
                         } }
                     }
-                    weeks[page]?.let { w -> WeekDays(w, weekend, condense, { open = Reminders.key(it) }) { days -> go(Week.page(days, from, weekDays) - first) } }
+                    weeks[page]?.let { w -> WeekDays(w, weekend, condense, compact, { open = Reminders.key(it) }) { days -> go(Week.page(days, from, weekDays) - first) } }
                 } }
                 a.days.isEmpty() -> Message("No upcoming classes", "Enjoy the free time.")
                 else -> LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp)) {
