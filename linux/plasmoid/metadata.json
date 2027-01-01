@@ -13,7 +13,7 @@
         "Id": "fi.todayclasses",
         "License": "MIT",
         "Name": "Vartti",
-        "Version": "3.7.1"
+        "Version": "3.8.0"
     },
     "X-Plasma-API-Minimum-Version": "6.0",
     "X-Plasma-NotificationArea": "true",
