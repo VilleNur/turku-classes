@@ -11,6 +11,7 @@ Item {
     property real zoom: 1
     // Without the course code, where the program has left it out.
     readonly property string name: item.name || item.title
+    property bool narrow: false     // beside others at the same time
     property bool showTime: false   // the time first, where no hours are beside the class
     signal opened()
 
@@ -46,7 +47,17 @@ Item {
         font.pointSize: metrics.font.pointSize
         font.bold: true
     }
-    readonly property var shownName: Tools.wholeWords((item.important ? "★ " : "") + name, (s, scale) => nameMetrics.advanceWidth(s) * scale <= texts.width)
+    readonly property int nameLines: showTime ? 2 : Math.max(1, lines - (roomShown ? 1 : 0) - (lines > 3 ? 1 : 0))
+    readonly property var shownName: {
+        const fits = (s, scale) => nameMetrics.advanceWidth(s) * scale <= texts.width;
+        const full = (item.important ? "★ " : "") + name;
+        if (!narrow)
+            return Object.assign({ more: 0 }, Tools.wholeWords(full, fits));
+        // The time is seen from the place of the box, and a room that is cut says little.
+        return Tools.narrowName(full, nameLines, (lines > 3 ? 1 : 0) + (roomShown && metrics.advanceWidth(item.room) > texts.width ? 1 : 0), fits);
+    }
+    readonly property bool timeBelow: !showTime && lines > 3 && shownName.more === 0
+    readonly property bool roomBelow: roomShown && shownName.more <= (lines > 3 ? 1 : 0)
 
     // Not see-through: a line of the hours behind the text would look like a cancelled class.
     Rectangle {
@@ -95,19 +106,19 @@ Item {
             font.strikeout: block.item.cancelled
             wrapMode: Text.Wrap
             elide: Text.ElideRight
-            maximumLineCount: block.showTime ? 2 : Math.max(1, block.lines - (block.roomShown ? 1 : 0) - (block.lines > 3 ? 1 : 0))
+            maximumLineCount: block.nameLines + block.shownName.more
         }
         PlasmaComponents3.Label {
             width: parent.width
-            visible: block.showTime || block.roomShown
-            text: [block.showTime ? block.time : "", block.roomShown ? block.item.room : ""].filter(s => s !== "").join("  ·  ")
+            visible: block.showTime || block.roomBelow
+            text: [block.showTime ? block.time : "", block.roomBelow ? block.item.room : ""].filter(s => s !== "").join("  ·  ")
             textFormat: Text.PlainText
             font.pointSize: metrics.font.pointSize
             elide: Text.ElideRight
         }
         PlasmaComponents3.Label {
             width: parent.width
-            visible: !block.showTime && block.lines > 3
+            visible: block.timeBelow
             text: block.time
             textFormat: Text.PlainText
             font.pointSize: metrics.font.pointSize

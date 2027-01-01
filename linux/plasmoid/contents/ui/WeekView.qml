@@ -49,8 +49,10 @@ ColumnLayout {
     readonly property bool columns: width - hourWidth - (days.length - wholeDays) * (lineSize + 2) >= wholeDays * Kirigami.Units.gridUnit * 3.9 * zoom
 
     // The date beside the name of the day, when all the days have room for it.
-    readonly property real dayWidth: (width - hourWidth - (days.length - wholeDays) * lineSize - days.length * 2) / Math.max(1, wholeDays)
-    readonly property bool oneLine: days.every(d => d.line || besideDate(d) + dateMetrics.advanceWidth(Tools.shortDate(d.date)) <= dayWidth)
+    readonly property var weights: Tools.columnWidths(days)
+    // A scroll bar takes some of the width, also from the names of the days, so that they stay above their columns.
+    readonly property real unitWidth: ((scroll.availableWidth || width) - hourWidth - (days.length - wholeDays) * lineSize - days.length * 2) / Math.max(1, weights.reduce((a, b) => a + b, 0))
+    readonly property bool oneLine: days.every((d, i) => d.line || besideDate(d) + dateMetrics.advanceWidth(Tools.shortDate(d.date)) <= unitWidth * weights[i])
     function besideDate(d) {
         return dayMetrics.advanceWidth(dayName(d)) + Kirigami.Units.smallSpacing + 2;
     }
@@ -60,7 +62,7 @@ ColumnLayout {
         if (index === 0 || !Tools.isMonday(d.date))
             return date;
         const both = date + "  " + i18nc("The number of a week, in short", "W%1", Tools.weekNumber(d.date));
-        return (oneLine ? besideDate(d) : 0) + dateMetrics.advanceWidth(both) <= dayWidth ? both : date;
+        return (oneLine ? besideDate(d) : 0) + dateMetrics.advanceWidth(both) <= unitWidth * weights[index] ? both : date;
     }
 
     // Below each other, the first day and each Monday have the number of their week.
@@ -194,9 +196,10 @@ ColumnLayout {
                         id: head
                         required property var modelData
                         required property int index
-                        Layout.fillWidth: !modelData.line
-                        Layout.preferredWidth: modelData.line ? week.lineSize : 1
-                        Layout.maximumWidth: modelData.line ? week.lineSize : Number.POSITIVE_INFINITY
+                        readonly property real exactWidth: modelData.line ? week.lineSize : week.unitWidth * week.weights[index]
+                        Layout.minimumWidth: exactWidth
+                        Layout.preferredWidth: exactWidth
+                        Layout.maximumWidth: exactWidth
                         Layout.alignment: Qt.AlignTop
                         spacing: 0
                         GridLayout {
@@ -338,10 +341,12 @@ ColumnLayout {
                             delegate: Item {
                                 id: column
                                 required property var modelData
-                                Layout.fillWidth: !modelData.line
+                                required property int index
+                                readonly property real exactWidth: modelData.line ? week.lineSize : week.unitWidth * week.weights[index]
                                 Layout.fillHeight: true
-                                Layout.preferredWidth: modelData.line ? week.lineSize : 1
-                                Layout.maximumWidth: modelData.line ? week.lineSize : Number.POSITIVE_INFINITY
+                                Layout.minimumWidth: exactWidth
+                                Layout.preferredWidth: exactWidth
+                                Layout.maximumWidth: exactWidth
 
                                 WeekendLine {
                                     visible: column.modelData.line
@@ -353,6 +358,7 @@ ColumnLayout {
                                     delegate: ClassBlock {
                                         required property var modelData
                                         item: modelData.item
+                                        narrow: modelData.lanes > 1
                                         zoom: week.zoom
                                         x: column.width / modelData.lanes * modelData.lane
                                         width: column.width / modelData.lanes - (modelData.lane < modelData.lanes - 1 ? 1 : 0)

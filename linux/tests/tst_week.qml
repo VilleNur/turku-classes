@@ -59,6 +59,23 @@ TestCase {
         compare(hidden, 2);
     }
 
+    function test_narrowName() {
+        const shown = (s, room, lines, spare) => { const r = Tools.narrowName(s, lines, spare, (t, scale) => t.length * scale <= room); return [r.text.replace(/\u00ad/g, "~"), r.scale, r.more]; };
+        compare(shown("Kemia", 6, 2, 1), ["Kemia", 1, 0]);
+        compare(shown("Statistics", 8, 2, 1), ["Statis~tics", 1, 0]);
+        compare(shown("Statistics", 6, 2, 1), ["Statis~tics", 0.85, 0]);   // smaller before the room is left out
+        compare(shown("Linear Algebra", 8, 1, 1), ["Linear Algebra", 1, 1]);
+        compare(shown("Statistics", 5, 2, 1), ["Sta~tis~tics", 1, 1]);
+        compare(shown("Statistics", 5, 1, 0), ["Statistics", 0.85, 0]);   // one line, cut
+        compare(shown("DTEK20420000", 9, 2, 0), ["DTEK20420000", 1, 0]);
+    }
+    function test_columnWidths() {
+        const one = day(false, [item(10, 12), item(12, 14)]), two = day(false, [item(10, 12), item(11, 13)]), three = day(false, [item(10, 12), item(10, 12), item(10, 12)]);
+        compare(Tools.columnWidths([one, day(false, [])]), [1, 1]);   // as before when nothing overlaps
+        compare(Tools.columnWidths([one, two, three, day(false, []), Object.assign(day(false, []), { days_away: 0 })]), [1, 1.5, 2, 0.8, 1]);
+        compare(Tools.columnWidths([two, Object.assign(day(true, []), { line: true })]), [1.5, 0]);
+    }
+
     function test_weekends() {
         const days = [day(false, []), day(true, []), day(true, [item(10, 12)])];
         const seen = w => Tools.weekDays(days, w).map(d => d.line);

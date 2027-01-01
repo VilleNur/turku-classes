@@ -126,18 +126,46 @@ object Week {
     fun wholeWords(name: String, fits: (String, Float) -> Boolean): Pair<String, Float> {
         val words = name.split(' ')
         listOf(1f, 0.95f).firstOrNull { scale -> words.all { fits(it, scale) } }?.let { return name to it }
-        return words.joinToString(" ") { word ->
-            var rest = word
-            buildString {
-                while (!fits(rest, 1f)) {
-                    val at = breakPoint(rest) { fits("$it-", 1f) }
-                    if (at == 0) break
-                    append(rest.take(at)).append(if (rest[at - 1] in OWN_BREAK) "\n" else "-\n")
-                    rest = rest.drop(at)
-                }
-                append(rest)
+        return broken(name) { fits(it, 1f) } to 1f
+    }
+
+    /** [name] with its words that are longer than a line broken. */
+    private fun broken(name: String, fits: (String) -> Boolean) = name.split(' ').joinToString(" ") { word ->
+        var rest = word
+        buildString {
+            while (!fits(rest)) {
+                val at = breakPoint(rest) { fits("$it-") }
+                if (at == 0) break
+                append(rest.take(at)).append(if (rest[at - 1] in OWN_BREAK) "\n" else "-\n")
+                rest = rest.drop(at)
             }
-        } to 1f
+            append(rest)
+        }
+    }
+
+    /** How many lines [text] takes. A word that is too long takes one more. */
+    private fun lineCount(text: String, fits: (String) -> Boolean) = text.split('\n').sumOf { part ->
+        var line = ""
+        var count = 1
+        for (word in part.split(' ')) {
+            if (line.isNotEmpty() && !fits("$line $word")) { count++; line = "" }
+            line = if (line.isEmpty()) word else "$line $word"
+            if (!fits(word)) count++
+        }
+        count
+    }
+
+    /**
+     * A name for the very narrow box of a class that shares its time with others: its text, its scale, and how many of the [spare] lines below it
+     * needs besides its own [lines]. Here a whole name matters more than even text, so first it gets up to 15% smaller, and then it takes the spare lines.
+     */
+    fun narrowName(name: String, lines: Int, spare: Int, fits: (String, Float) -> Boolean): Triple<String, Float, Int> {
+        for (more in 0..spare) for (scale in listOf(1f, 0.95f, 0.9f, 0.85f)) {
+            val text = broken(name) { fits(it, scale) }
+            if (lineCount(text) { fits(it, scale) } <= lines + more) return Triple(text, scale, more)
+        }
+        // On a single line, a hyphen would only take the place of a letter.
+        return Triple(if (lines + spare == 1) name else broken(name) { fits(it, 0.85f) }, 0.85f, spare)
     }
 
     /** The days to draw, each with whether it is only a thin line. One that has a class is always a whole day. Lines at the end would look like a scrollbar. */
@@ -165,6 +193,15 @@ object Week {
             val length = b.last - b.first
             ((minute / 60f - b.first).coerceIn(0f, length.toFloat()) * (band / length - hour)).toDouble()
         }.toFloat()
+
+    /** How wide the columns are beside each other: wider where classes at the same time share one, and then narrower for other days without classes. 0 for a line. */
+    fun widths(days: List<Pair<WeekDay, Boolean>>): List<Float> {
+        val most = days.map { (d, _) -> lanes(d.slots).maxOfOrNull { it.third } ?: 1 }
+        val shared = most.any { it > 1 }
+        return days.mapIndexed { i, (d, line) ->
+            when { line -> 0f; most[i] > 2 -> 2f; most[i] == 2 -> 1.5f; shared && d.slots.isEmpty() && d.daysAway != 0 -> 0.8f; else -> 1f }
+        }
+    }
 
     /** Classes at the same time go side by side: each gets its lane and how many there are. */
     fun lanes(slots: List<Slot>): List<Triple<Slot, Int, Int>> {
@@ -281,14 +318,15 @@ private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: Li
     val textHeight = with(LocalDensity.current) { 16.sp.toDp() }
     val measurer = rememberTextMeasurer()
     val type = MaterialTheme.typography
-    val dayRoom = with(LocalDensity.current) { dayWidth.toPx() }
+    val widths = Week.widths(days)
+    val dayRoom = with(LocalDensity.current) { dayWidth.toPx() } * days.count { !it.second } / widths.sum()
     val besides = with(LocalDensity.current) { 5.dp.toPx() }
     // A new week in the middle has its number too, if it fits.
     fun dateText(d: WeekDay, index: Int): String {
         val both = "${d.shortDate}  W${Week.number(d.date)}"
         if (index == 0 || !Week.isMonday(d.date)) return d.shortDate
         val name = if (compact) measurer.measure(d.name, type.titleSmall.copy(fontWeight = FontWeight.Bold)).size.width + besides else 0f
-        return if (name + measurer.measure(both, type.labelMedium).size.width <= dayRoom) both else d.shortDate
+        return if (name + measurer.measure(both, type.labelMedium).size.width <= dayRoom * widths[index]) both else d.shortDate
     }
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         val number = Week.number(days[0].first.date)
@@ -296,7 +334,7 @@ private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: Li
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, style = type.labelMedium, maxLines = 1, softWrap = false)
         Row(Modifier.weight(1f).alignByBaseline(), gap) { days.forEachIndexed { index, (d, thin) ->
             if (thin) Spacer(Modifier.width(line))
-            else Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            else Column(Modifier.weight(widths[index]), Arrangement.spacedBy(2.dp)) {
                 DayName(d, week.from > 0, oneLine = compact, dateText = dateText(d, index))
                 d.slots.filter { it.item.allDay }.forEach { ClassBlock(it, Modifier.fillMaxWidth().height(textHeight + 4.dp), lines = 1) { open(it.item) } }
             }
@@ -329,15 +367,15 @@ private fun Columns(week: WeekPage, days: List<Pair<WeekDay, Boolean>>, free: Li
                 ) { Text("${b.first}–${b.last} · no classes", color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
             }
             Row(Modifier.fillMaxSize().padding(start = hourWidth), gap) {
-                days.forEach { (d, thin) ->
+                days.forEachIndexed { index, (d, thin) ->
                     if (thin) FreeLine(d, Modifier.width(line).fillMaxHeight())
-                    else BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                    else BoxWithConstraints(Modifier.weight(widths[index]).fillMaxHeight()) {
                         Week.lanes(d.slots).forEach { (s, lane, lanes) ->
                             val height = maxOf(at(s.to) - at(s.from) - 1.dp, textHeight + 4.dp)
                             val width = maxWidth / lanes
                             ClassBlock(
                                 s, Modifier.offset(width * lane, at(s.from) + 1.dp).size(width - if (lane < lanes - 1) 1.dp else 0.dp, height),
-                                lines = max(1, ((height - 4.dp) / textHeight).toInt()), width = width - 1.dp,
+                                lines = max(1, ((height - 4.dp) / textHeight).toInt()), width = width - 1.dp, narrow = lanes > 1,
                             ) { open(s.item) }
                         }
                         if (d.daysAway == 0 && week.now in hours.first * 60..hours.last * 60)
@@ -364,9 +402,26 @@ private fun wholeWords(text: String, style: TextStyle, width: Dp): Pair<String, 
     }
 }
 
-/** One class. [lines]: how many fit in the height that [modifier] sets; without it the time is shown and the height is free. [width]: of the whole box, when it is narrow. Finished and others' classes are lighter. */
+/** As [Week.narrowName] says. */
 @Composable
-private fun ClassBlock(slot: Slot, modifier: Modifier, lines: Int? = null, width: Dp? = null, open: () -> Unit) {
+private fun narrowName(text: String, style: TextStyle, width: Dp, lines: Int, spare: Int): Triple<String, Float, Int> {
+    val measurer = rememberTextMeasurer()
+    val room = with(LocalDensity.current) { width.toPx() }
+    return remember(measurer, text, style, room, lines, spare) {
+        Week.narrowName(text, lines, spare) { t, scale -> measurer.measure(t, style.copy(fontSize = style.fontSize * scale), softWrap = false).size.width <= room }
+    }
+}
+
+@Composable
+private fun fitsIn(text: String, style: TextStyle, width: Dp): Boolean {
+    val measurer = rememberTextMeasurer()
+    val room = with(LocalDensity.current) { width.toPx() }
+    return remember(measurer, text, style, room) { measurer.measure(text, style, softWrap = false).size.width <= room }
+}
+
+/** One class. [lines]: how many fit in the height that [modifier] sets; without it the time is shown and the height is free. [width]: of the whole box, when its words may need breaking. [narrow]: it is beside others. Finished and others' classes are lighter. */
+@Composable
+private fun ClassBlock(slot: Slot, modifier: Modifier, lines: Int? = null, width: Dp? = null, narrow: Boolean = false, open: () -> Unit) {
     val i = slot.item
     val c = MaterialTheme.colorScheme
     val finished = i.endTs <= System.currentTimeMillis() / 1000
@@ -376,7 +431,26 @@ private fun ClassBlock(slot: Slot, modifier: Modifier, lines: Int? = null, width
     val time = if (i.allDay) "All day" else "${i.start}–${i.end}"
     val small = MaterialTheme.typography.labelMedium
     val shape = RoundedCornerShape(4.dp)
-    val room = i.room.isNotEmpty() && (lines == null || lines > 1)
+    val name = (if (i.important) "★ " else "") + slot.name
+    val nameStyle = (if (lines == null) MaterialTheme.typography.bodyMedium else small).copy(fontWeight = FontWeight.Bold)
+    val side = if (narrow) 3.dp else SIDE
+    val inside = (width ?: 0.dp) - BAR - side * 2
+    val nameWidth = inside - if (i.change.isNotEmpty()) DOT else 0.dp
+    var timeBelow = lines != null && lines > 3
+    var room = i.room.isNotEmpty() && (lines == null || lines > 1)
+    var nameLines = if (lines == null) 2 else max(1, lines - (if (room) 1 else 0) - if (timeBelow) 1 else 0)
+    var shown = name
+    var shownStyle = nameStyle
+    if (narrow && width != null) {
+        // The time is seen from the place of the box, and a room that is cut says little.
+        val spare = (if (timeBelow) 1 else 0) + if (room && !fitsIn(i.room, small, inside)) 1 else 0
+        val (text, scale, more) = narrowName(name, nameStyle, nameWidth, nameLines, spare)
+        shown = text
+        shownStyle = nameStyle.copy(fontSize = nameStyle.fontSize * scale)
+        nameLines += more
+        if (more > if (timeBelow) 1 else 0) room = false
+        if (more > 0) timeBelow = false
+    } else if (width != null) wholeWords(name, nameStyle, nameWidth).let { (t, s) -> shown = t; shownStyle = s }
     val below = listOf(if (lines == null) time else "", if (room) i.room else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
     // Not see-through: a line of the hours behind the text would look like a cancelled class.
     var m = modifier.clip(shape).background(c.surface).alpha(if (i.hidden) 0.4f else if (finished) 0.45f else if (i.mine) 1f else 0.65f)
@@ -385,19 +459,16 @@ private fun ClassBlock(slot: Slot, modifier: Modifier, lines: Int? = null, width
     // Read aloud as a whole, with the time also when it is only seen from the place.
     val said = listOf(if (i.hidden) "Hidden" else "", if (i.important) "Important" else "", slot.name, if (i.cancelled) "cancelled" else "", time, i.room, if (i.change.isNotEmpty()) "Changed in the last week" else "")
     m = m.clickable(onClickLabel = "Details", onClick = open).semantics(mergeDescendants = true) { contentDescription = said.filter { it.isNotEmpty() }.joinToString(", ") }
-    val name = (if (i.important) "★ " else "") + slot.name
-    val nameStyle = (if (lines == null) MaterialTheme.typography.bodyMedium else small).copy(fontWeight = FontWeight.Bold)
-    val (shown, shownStyle) = if (width == null) name to nameStyle else wholeWords(name, nameStyle, width - BAR - SIDE * 2 - if (i.change.isNotEmpty()) DOT else 0.dp)
     Row(if (lines == null) m.height(IntrinsicSize.Min) else m) {
         Column(Modifier.width(BAR).fillMaxHeight()) { colours.ifEmpty { listOf(colour) }.forEach { Box(Modifier.weight(1f).fillMaxWidth().background(it)) } }
-        Column(Modifier.weight(1f).padding(horizontal = SIDE, vertical = if (lines == null) 5.dp else 2.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = side, vertical = if (lines == null) 5.dp else 2.dp)) {
             Text(
                 shown, style = shownStyle, overflow = TextOverflow.Ellipsis,
                 textDecoration = if (i.cancelled) TextDecoration.LineThrough else null,
-                maxLines = if (lines == null) 2 else max(1, lines - (if (room) 1 else 0) - if (lines > 3) 1 else 0),
+                maxLines = nameLines,
             )
             if (below.isNotEmpty()) Text(below, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (lines != null && lines > 3) Text(time, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (timeBelow) Text(time, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (i.change.isNotEmpty()) Box(Modifier.padding(4.dp).size(7.dp).clip(CircleShape).background(if (isSystemInDarkTheme()) ChangeDark else ChangeLight))
     }

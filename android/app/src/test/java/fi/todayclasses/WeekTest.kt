@@ -89,6 +89,28 @@ class WeekTest {
         assertEquals("Kemia" to 1f, shown("Kemia", 0f))
     }
 
+    /** The same names as in the widget's test. */
+    @Test
+    fun aNameBesideOthersIsWholeIfPossible() {
+        fun shown(name: String, room: Float, lines: Int, spare: Int) = Week.narrowName(name, lines, spare) { t, scale -> t.length * scale <= room }
+        assertEquals(Triple("Kemia", 1f, 0), shown("Kemia", 6f, 2, 1))
+        assertEquals(Triple("Statis-\ntics", 1f, 0), shown("Statistics", 8f, 2, 1))
+        assertEquals(Triple("Statis-\ntics", 0.85f, 0), shown("Statistics", 6f, 2, 1))       // smaller before the room is left out
+        assertEquals(Triple("Linear Algebra", 1f, 1), shown("Linear Algebra", 8f, 1, 1))
+        assertEquals(Triple("Sta-\ntis-\ntics", 1f, 1), shown("Statistics", 5f, 2, 1))
+        assertEquals(Triple("Statistics", 0.85f, 0), shown("Statistics", 5f, 1, 0))           // one line, cut
+        assertEquals(Triple("DTEK20420000", 1f, 0), shown("DTEK20420000", 9f, 2, 0))
+    }
+
+    @Test
+    fun aDayWithClassesAtTheSameTimeIsWider() {
+        val one = day(false, slot(600, 700), slot(700, 800)); val two = day(false, slot(600, 700), slot(650, 800)); val three = day(false, *Array(3) { slot(600, 700) })
+        fun widths(vararg days: WeekDay) = Week.widths(days.map { it to false })
+        assertEquals(listOf(1f, 1f), widths(one, day(false)))   // as before when nothing overlaps
+        assertEquals(listOf(1f, 1.5f, 2f, 0.8f, 1f), widths(one, two, three, day(false), day(false).copy(daysAway = 0)))
+        assertEquals(listOf(1.5f, 0f), Week.widths(listOf(two to false, day(true) to true)))
+    }
+
     @Test
     fun hoursAfterABandMoveUp() {
         fun y(hour: Int, vararg bands: IntRange) = Week.place(hour * 60, 8, bands.toList(), 40f, 20f)

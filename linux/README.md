@@ -71,7 +71,8 @@ link, cache and hidden-course list.
 
 The week begins from today and moves on every day, so it always shows what is ahead. When these days have no classes, it opens
 on the next days that have, and says how far they are: *Next class in 11 days*. The dates and day names of later days have another
-colour too. Above the hours is the number of the week, such as *W2*. A new week in the middle has its number beside its Monday, if it fits. Set under *Appearance*:
+colour too. Above the hours is the number of the week, such as *W2*. A new week in the middle has its number beside its Monday, if it fits. Classes at the same time are side by side,
+and their day is wider than the others. Set under *Appearance*:
 
 - **Days:** 1 to 7, weekends included.
 - **When they have no classes:** open on the next classes (usual), or always begin from today.

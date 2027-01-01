@@ -165,17 +165,63 @@ function wholeWords(name, fits) {
     for (const scale of [1, 0.95])
         if (words.every(w => fits(w, scale)))
             return { text: name, scale: scale };
-    return { text: words.map(w => {
+    return { text: broken(name, w => fits(w, 1)), scale: 1 };
+}
+
+// `name` with soft hyphens in its words that are longer than a line.
+function broken(name, fits) {
+    return name.split(" ").map(w => {
         let out = "", rest = w;
-        while (!fits(rest, 1)) {
-            const at = breakPoint(rest, p => fits(p + "-", 1));
+        while (!fits(rest)) {
+            const at = breakPoint(rest, p => fits(p + "-"));
             if (at === 0)
                 break;
             out += rest.slice(0, at) + ("-–/".includes(rest[at - 1]) ? "\u200b" : "\u00ad");
             rest = rest.slice(at);
         }
         return out + rest;
-    }).join(" "), scale: 1 };
+    }).join(" ");
+}
+
+// How many lines it then takes. A word that is too long takes one more.
+function lineCount(text, fits) {
+    let count = 0;
+    for (const part of text.replace(/\u00ad/g, "-\n").replace(/\u200b/g, "\n").split("\n")) {
+        let line = "";
+        count++;
+        for (const word of part.split(" ")) {
+            if (line !== "" && !fits(line + " " + word)) {
+                count++;
+                line = "";
+            }
+            line = line === "" ? word : line + " " + word;
+            if (!fits(word))
+                count++;
+        }
+    }
+    return count;
+}
+
+// A name for the very narrow box of a class that shares its time with others: { text, scale, more }, where `more` is how many
+// of the `spare` lines below it needs besides its own `lines`. Here a whole name matters more than even text, so first
+// it gets up to 15% smaller, and then it takes the spare lines.
+function narrowName(name, lines, spare, fits) {
+    for (let more = 0; more <= spare; more++)
+        for (const scale of [1, 0.95, 0.9, 0.85]) {
+            const text = broken(name, w => fits(w, scale));
+            if (lineCount(text, w => fits(w, scale)) <= lines + more)
+                return { text: text, scale: scale, more: more };
+        }
+    // On a single line, a hyphen would only take the place of a letter.
+    return { text: lines + spare === 1 ? name : broken(name, w => fits(w, 0.85)), scale: 0.85, more: spare };
+}
+
+// How wide the columns are beside each other: wider where classes at the same time share one, and then narrower for other
+// days without classes. 0 for a line.
+function columnWidths(days) {
+    const most = days.map(d => lanes(d.items).reduce((n, l) => Math.max(n, l.lanes), 1));
+    const shared = most.some(n => n > 1);
+    return days.map((d, i) => d.line ? 0 : most[i] > 2 ? 2 : most[i] === 2 ? 1.5 : shared && d.items.length === 0 && d.days_away !== 0 ? 0.8 : 1);
 }
 
 // The day of the first classes, when these days begin later than today and there are none before them; or null.
