@@ -43,7 +43,7 @@ link, cache and hidden-course list.
   panel and the tray begin with the week, the desktop with the list. To see both at once, add the widget to the desktop twice.
 - **Click a class** to see its room, full address and description, such as the teacher. The texts can be copied. From there you can also:
   - **Mark as important,** for example an exam. It gets a ★ and stands out in the week and the list. The mark follows the class if
-    it is moved.
+    it is moved. `Alt`+click on a class in the list or the week does the same without opening it, and again removes the mark.
   - **Hide this class,** only that one, or **Hide the whole course.** *Undo* is there for a while. To bring something back later,
     press the eye at the top, which is there when something is hidden, or `Ctrl`+click anywhere in the widget. Hidden classes are then
     shown faintly. Click one to show it again. The button next to the eye

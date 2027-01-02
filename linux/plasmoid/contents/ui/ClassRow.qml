@@ -14,6 +14,7 @@ Item {
     property real zoom: 1
     property real timeWidth: 0
     signal opened()
+    signal markAsked()          // Alt+click
 
     readonly property real spaceAbove: first ? 0 : Kirigami.Units.smallSpacing
     implicitHeight: spaceAbove + content.implicitHeight + Kirigami.Units.smallSpacing
@@ -147,7 +148,8 @@ Item {
         cursorShape: Qt.PointingHandCursor
     }
     TapHandler {
-        onTapped: row.opened()
+        id: tap
+        onTapped: tap.point.modifiers & Qt.AltModifier ? row.markAsked() : row.opened()
     }
     PlasmaComponents3.ToolTip {
         visible: hover.hovered && text !== ""

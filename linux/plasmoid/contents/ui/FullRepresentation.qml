@@ -336,6 +336,7 @@ ColumnLayout {
             zoom: full.zoom
             navInBar: root.onPanel || full.oneRow
             onOpened: (item, day) => full.open(item, day)
+            onMarkAsked: item => full.mark(item, !item.important)
         }
 
         ClassDetails {
@@ -404,6 +405,7 @@ ColumnLayout {
                                 first: index === 0
                                 far: dayBlock.modelData.far
                                 onOpened: full.open(item, dayBlock.modelData)
+                                onMarkAsked: full.mark(item, !item.important)
                                 zoom: full.zoom
                                 timeWidth: Math.max(timeMetrics.advanceWidth, allDayMetrics.advanceWidth) + Kirigami.Units.smallSpacing
                             }

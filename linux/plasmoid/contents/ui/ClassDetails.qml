@@ -100,6 +100,9 @@ ColumnLayout {
             icon.name: details.item && details.item.important ? "starred-symbolic" : "non-starred-symbolic"
             text: details.item && details.item.important ? i18n("Remove the important mark") : i18n("Mark as important")
             onClicked: details.markAsked(!details.item.important)
+            PlasmaComponents3.ToolTip.visible: hovered
+            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+            PlasmaComponents3.ToolTip.text: i18n("Alt+click on a class in the timetable does the same")
         }
         PlasmaComponents3.Button {
             readonly property bool off: details.item !== null && details.item.class_hidden

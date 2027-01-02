@@ -15,6 +15,7 @@ ColumnLayout {
     property bool navInBar: false
     readonly property var self: week
     signal opened(var item, var day)
+    signal markAsked(var item)
 
     readonly property var schedule: root.schedule
     readonly property var days: Tools.weekDays(schedule ? schedule.days : [], root.cfg.weekend)
@@ -235,6 +236,7 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: lineHeight + Kirigami.Units.smallSpacing
                                 onOpened: week.opened(item, head.modelData)
+                                onMarkAsked: week.markAsked(item)
                             }
                         }
                     }
@@ -365,6 +367,7 @@ ColumnLayout {
                                         y: grid.place(item.from_min) + 1
                                         height: Math.max(lineHeight + 2, grid.place(item.to_min) - grid.place(item.from_min) - 1)
                                         onOpened: week.opened(item, column.modelData)
+                                        onMarkAsked: week.markAsked(item)
                                     }
                                 }
                                 // The time now.
@@ -446,6 +449,7 @@ ColumnLayout {
                                     showTime: true
                                     Layout.fillWidth: true
                                     onOpened: week.opened(item, dayRow.modelData)
+                                    onMarkAsked: week.markAsked(item)
                                 }
                             }
                         }

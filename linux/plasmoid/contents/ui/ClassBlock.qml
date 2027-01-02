@@ -14,6 +14,7 @@ Item {
     property bool narrow: false     // beside others at the same time
     property bool showTime: false   // the time first, where no hours are beside the class
     signal opened()
+    signal markAsked()          // Alt+click
 
     readonly property bool finished: item.end_ts <= root.nowTs
     readonly property bool ongoing: !item.all_day && !item.cancelled && item.start_ts <= root.nowTs && !finished
@@ -140,7 +141,8 @@ Item {
         cursorShape: Qt.PointingHandCursor
     }
     TapHandler {
-        onTapped: block.opened()
+        id: tap
+        onTapped: tap.point.modifiers & Qt.AltModifier ? block.markAsked() : block.opened()
     }
     PlasmaComponents3.ToolTip {
         visible: hover.hovered
