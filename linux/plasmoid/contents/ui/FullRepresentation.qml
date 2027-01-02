@@ -176,8 +176,7 @@ ColumnLayout {
                     // How far the first class is says more than its name, which is right below.
                     readonly property string notice: full.oneRow && full.showWeek ? weekView.notice : ""
                     Layout.fillWidth: true
-                    // In the week, its notice already says how far the next class is.
-                    text: full.oneRow ? notice || root.barTitle : (root.weekView && root.nextItem && root.ownDays[0].far ? i18n("Next: %1", root.nameOf(root.nextItem)) : root.headline)
+                    text: notice || root.barTitle
                     textFormat: Text.PlainText
                     font.bold: true
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom * 1.1
@@ -195,8 +194,7 @@ ColumnLayout {
                         return i18n("Could not update: %1", root.refreshError);
                     if (root.warning)
                         return root.warning + ".";
-                    // In one row it is in the hover text of the refresh button.
-                    return root.updatedAt && !full.oneRow ? i18n("Updated %1", root.updatedAt) : "";
+                    return "";   // when it was updated is in the hover text of the refresh button
                 }
                 textFormat: Text.PlainText
                 color: root.refreshError || root.warning ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
@@ -275,7 +273,7 @@ ColumnLayout {
             onClicked: root.refreshNow()
             display: QQC2.AbstractButton.IconOnly
             text: i18n("Refresh timetable")
-            PlasmaComponents3.ToolTip.text: full.oneRow && root.updatedAt ? text + "\n" + i18n("Updated %1", root.updatedAt) : text
+            PlasmaComponents3.ToolTip.text: root.updatedAt ? text + "\n" + i18n("Updated %1", root.updatedAt) : text
             PlasmaComponents3.ToolTip.visible: hovered
             PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
         }

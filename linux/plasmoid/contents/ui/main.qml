@@ -183,7 +183,7 @@ PlasmoidItem {
     // In the tray, the pin is Plasma's own.
     hideOnWindowDeactivate: !(onPanel && cfg.pin)
 
-    // The title of the pop-up, and the first line of the hover text.
+    // The first line of the hover text, and the title when there is no next class.
     readonly property string headline: {
         if (errorText)
             return i18n("Vartti");
@@ -200,7 +200,7 @@ PlasmoidItem {
             return i18n("Next class %1", dayPrefix(dayOf(nextItem)).trim());
         return i18n("Next: %1", Tools.plain(nameOf(nextItem)));
     }
-    // The same for Plasma's bar, which has room for one short line: the time comes first, as the end is cut.
+    // The title, which has room for one short line: the time comes first, as the end is cut.
     readonly property string barTitle: {
         if (errorText || needsSetup || !nextItem || nextItem.ongoing)
             return headline;
