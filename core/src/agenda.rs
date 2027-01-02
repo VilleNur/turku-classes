@@ -246,7 +246,8 @@ fn label(date: NaiveDate, today: NaiveDate) -> String {
 }
 
 /// Up to `max_days` days that still have unfinished, visible sessions.
-/// With `only_mine`, just the user's own classes. With `all`, hidden ones too.
+/// With `only_mine`, just the user's own classes that take place at a time: an exam week or cancelled
+/// days would otherwise use up the days, and hide the next class. With `all`, hidden ones too.
 pub fn build_days(sources: &[Source], only_mine: bool, all: bool, now: DateTime<Utc>, tz: Tz, max_days: usize) -> Vec<Day> {
     let now_ts = now.timestamp();
     let today = now.with_timezone(&tz).date_naive();
@@ -254,7 +255,7 @@ pub fn build_days(sources: &[Source], only_mine: bool, all: bool, now: DateTime<
 
     let classes = sources.iter().filter(|s| s.mine || !only_mine).flat_map(|s| s.occurrences.iter().map(move |o| (s, o)));
     for (source, o) in classes {
-        if !all && source.hides(o, tz) {
+        if !all && source.hides(o, tz) || only_mine && (o.cancelled || matches!(o.span, Span::AllDay { .. })) {
             continue;
         }
         let (s, e) = o.bounds(tz);
@@ -575,6 +576,21 @@ mod tests {
         let list: Vec<_> = courses(&sources, now, tz).into_iter().map(|c| (c.calendar, c.title, c.sessions)).collect();
         assert_eq!(list.len(), 5);
         assert_eq!(list[1], ("1".to_string(), "Chemistry".to_string(), 2));
+    }
+
+    #[test]
+    fn an_exam_week_does_not_hide_the_next_class() {
+        let tz = chrono_tz::Europe::Helsinki;
+        let now = tz.with_ymd_and_hms(2027, 1, 2, 14, 0, 0).unwrap().with_timezone(&Utc);
+        let date = |d| NaiveDate::from_ymd_opt(2027, 1, d).unwrap();
+        let exams = Occurrence { span: Span::AllDay { start: date(4), end: date(9) }, ..timed("Exam week", "2027-01-04 00:00", "2027-01-09 00:00") };
+        let cancelled = (4..9).map(|d| Occurrence { cancelled: true, ..timed("Databases", &format!("2027-01-0{d} 10:15"), &format!("2027-01-0{d} 12:00")) });
+        for before in [vec![exams], cancelled.collect()] {
+            let sources = [source("1", true, "", [before, vec![timed("Algebra", "2027-01-11 10:15", "2027-01-11 12:00")]].concat())];
+            assert_eq!(next_item(&build_days(&sources, true, false, now, tz, MAX_DAYS)).unwrap().title, "Algebra");
+            // The list still has them.
+            assert_eq!(build_days(&sources, false, false, now, tz, MAX_DAYS).len(), 5);
+        }
     }
 
     #[test]

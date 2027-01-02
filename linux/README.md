@@ -56,7 +56,8 @@ link, cache and hidden-course list.
 - **Badge** on the icon: a countdown (`25m`) once the next class is within an
   hour, and `NOW` during a class. Set under *Appearance*, not in the desktop widget's settings.
 - **Reminders:** a desktop notification 10 minutes before each class (adjustable). One that could not be shown is tried again a minute later.
-  With the widget both on the panel and on the desktop, you still get only one.
+  With the widget both on the panel and on the desktop, you still get only one. They are shown with `notify-send`, which is in
+  the package `libnotify` (on Debian and Ubuntu `libnotify-bin`). Plasma usually has it already, and `install.sh` tells if not.
 - **Timetable changes:** a notification when a class is moved, added, cancelled, removed or gets another
   room. Hidden courses stay quiet. `todayclasses changes` lists the last week. Both are set under *Notifications*, in each widget's own settings.
 - **Classes in progress** get a highlight and a progress bar. Cancelled

@@ -535,7 +535,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
     let mine_days = agenda::build_days(&sources, true, false, now, tz, agenda::MAX_DAYS);
 
     if let Some(min) = o.notify {
-        reminders::notify_due(p, &mine_days, now, min, |summary, body| reminders::desktop_notification("--category=reminder", summary, body));
+        reminders::notify_due(p, &mine_days, &agenda::names(&sources), now, min, |summary, body| reminders::desktop_notification("--category=reminder", summary, body));
     }
     if o.notify_changes {
         changes::announce(p, now.timestamp(), |list| list.iter().all(|n| reminders::desktop_notification("--category=calendar", &n.summary, &n.body)));
@@ -595,7 +595,7 @@ fn show(o: &Opts, p: &Paths) -> Result<(), String> {
                 }
             }
             if !added_list.is_empty() {
-                println!("\n[{}] Added courses{}\n    {} courses", calendars::ADDED, look(&cfg.added.colour, cfg.added.mine), added_list.len());
+                println!("\n[{}] Added courses{}\n    {} course{}", calendars::ADDED, look(&cfg.added.colour, cfg.added.mine), added_list.len(), if added_list.len() == 1 { "" } else { "s" });
             }
         }
         "courses" => {
@@ -954,7 +954,7 @@ fn relative(secs: i64) -> String {
     match m {
         ..=0 => "now".into(),
         1..=59 => format!("in {m} min"),
-        60..=1439 => format!("in {}h {:02}min", m / 60, m % 60),
+        60..=1439 => format!("in {} h {:02} min", m / 60, m % 60),
         _ => format!("in {} days", m / 1440),
     }
 }

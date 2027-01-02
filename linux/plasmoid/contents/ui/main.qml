@@ -101,6 +101,7 @@ PlasmoidItem {
         return list;
     }
     readonly property var nextItem: upcoming.length > 0 ? upcoming[0] : null
+    readonly property bool onlyOthers: allDays.length > 0 && !allDays.some(d => d.items.some(i => i.mine))
     readonly property bool needsSetup: agenda !== null && !agenda.has_url && !agenda.has_courses
     readonly property string refreshError: agenda && agenda.status && agenda.status.last_error ? agenda.status.last_error : ""
     // Updated, but some of it couldn't be read.
@@ -189,7 +190,7 @@ PlasmoidItem {
         if (needsSetup)
             return i18n("Set up Vartti");
         if (!nextItem)
-            return !agenda ? i18n("Vartti") : allDays.length > 0 ? i18n("None of these classes are yours") : i18n("No upcoming classes");
+            return !agenda ? i18n("Vartti") : onlyOthers ? i18n("None of these classes are yours") : i18n("No upcoming classes");
         if (nextItem.ongoing)
             return i18n("Now: %1", Tools.plain(nameOf(nextItem)));
         const secs = nextItem.start_ts - nowTs;
@@ -205,12 +206,11 @@ PlasmoidItem {
             return headline;
         const secs = nextItem.start_ts - nowTs;
         const day = dayPrefix(dayOf(nextItem));
-        const when = nextItem.all_day ? day.trim()
-            : secs < 12 * 3600 && day === "" ? Tools.relative(secs).replace(/^in /, "") : day + nextItem.start;
-        return when ? i18n("%1 · %2", when, nameOf(nextItem)) : headline;
+        const when = secs < 12 * 3600 && day === "" ? Tools.relative(secs).replace(/^in /, "") : day + nextItem.start;
+        return i18n("%1 · %2", when, nameOf(nextItem));
     }
     // Plasma shows no box at all when both texts are empty.
-    toolTipMainText: !cfg.showTooltip ? "" : !nextItem && allDays.length > 0 ? i18n("No upcoming classes of your own") : headline
+    toolTipMainText: !cfg.showTooltip ? "" : !nextItem && onlyOthers ? i18n("No upcoming classes of your own") : headline
     toolTipTextFormat: Text.StyledText
     toolTipSubText: {
         if (!cfg.showTooltip)

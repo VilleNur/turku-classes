@@ -481,10 +481,14 @@ fn pulses(c:&Class,s:&Value,now:i64)->bool{
 fn pulse_opacity(now:i64)->&'static str{
     ["0.18","0.38","0.62","0.38"][now.rem_euclid(4) as usize]
 }
+/// Until 1.7 these were slightly other colours than those of Ville's other plugins. Saved settings may still have them.
+fn shared_colour(c:&str)->&str{
+    match c{"#ffb64d"=>"#ffbf56","#56caff"=>"#60bfff","#72deaa"=>"#6bdcca","#c7a6ff"=>"#c2a2ff","#ffffff"=>"#f4f7ff",_=>c}
+}
 fn day_color<'a>(c:&Class,s:&'a Value)->Option<&'a str>{
     let k=reminder(c,s,now_ts())?;
-    let default=match k{"today"=>"#ffb64d","tomorrow"=>"#56caff","soon"=>"#ff716c",_=>"#72deaa"};
-    let col=s[k].as_str().unwrap_or(default);
+    let default=match k{"today"=>"#ffbf56","tomorrow"=>"#60bfff","soon"=>"#ff716c",_=>"#6bdcca"};
+    let col=shared_colour(s[k].as_str().unwrap_or(default));
     (col.len()==7 && col.starts_with('#') && col[1..].bytes().all(|v|v.is_ascii_hexdigit())).then_some(col)
 }
 /// Where the start and end are shown, unless the top line counts down.
@@ -779,15 +783,15 @@ fn small_name(name: &str) -> (Vec<String>, f64) {
     (cut(fill(&start.split_whitespace().collect::<Vec<_>>(), ROOM / 14.0), 2, ROOM / 14.0), 14.0)
 }
 
-/// The time and the room large, and the course name small below them.
-fn time_and_room(time: &str, room: &str, name: &str) -> String {
+/// The time and the room large, and the course name small below them. `bar`: with the progress bar at the bottom.
+fn time_and_room(time: &str, room: &str, name: &str, bar: bool) -> String {
     let (lines, small) = small_name(name);
     let two = lines.len() > 1 && !room.is_empty();
     let (time, size) = one_line(time, ROOM, if two { 34.0 } else { 40.0 }, 14.0);
     let mut body = text(72.0, if two { 51.0 } else { 56.0 } + size * 0.36, size, 700, "middle", "#ffffff", &time);
     if room.is_empty() {
         // The name has the space of the room too.
-        let (top, bottom) = (76.0, 134.0);
+        let (top, bottom) = (76.0, if bar { BAR_TOP - 2.0 } else { 134.0 });
         let (lines, size) = name_lines(name, bottom - top);
         let tall = size * (0.92 + LEADING * (lines.len() - 1) as f64);
         let first = top + (bottom - top - tall) / 2.0 + size * 0.72;
@@ -843,8 +847,11 @@ fn day_rows(rows: &[Row]) -> String {
     body
 }
 
+const BAR_TOP: f64 = 132.0;
+
+/// Inside the frame, which has the same colour and would cover it at the very edge.
 fn progress_bar(progress: f64, color: &str) -> String {
-    format!(r##"<rect x="0" y="139" width="144" height="5" fill="#263238"/><rect x="0" y="139" width="{:.1}" height="5" fill="{color}"/>"##, progress * 1.44)
+    format!(r##"<rect x="14" y="{BAR_TOP}" width="116" height="4" rx="2" fill="#37474f"/><rect x="14" y="{BAR_TOP}" width="{:.1}" height="4" rx="2" fill="{color}"/>"##, progress * 1.16)
 }
 
 fn render_key(app: &App, inst: &Instance) -> String {
@@ -860,7 +867,7 @@ fn render_key(app: &App, inst: &Instance) -> String {
             body += &top_line(&format!("{} · {}", day_text(c, fi), day.len()), &color(c), app.stale());
             body += &match day[..] {
                 // There is space for more of the name.
-                [_] => time_and_room(&times_short(c), &shown_room(c, s), &trim_name(&c.title, if s["name"] == "full" { "full" } else { "nocode" })),
+                [_] => time_and_room(&times_short(c), &shown_room(c, s), &trim_name(&c.title, if s["name"] == "full" { "full" } else { "nocode" }), false),
                 _ => day_rows(&day.iter().map(|c| Row {
                     start: c.start.clone(),
                     room: shown_room(c, s),
@@ -878,7 +885,7 @@ fn render_key(app: &App, inst: &Instance) -> String {
             body += &top_line(&(without_now(line, space) + &number), color, app.stale());
             // Once it has begun, the end is what matters.
             let time = if phase == Phase::Ongoing { times_short(c) } else { c.start.clone() };
-            body += &time_and_room(&time, &shown_room(c, s), &shown_name(c, app.agenda.as_ref().map_or(&[], |a| &a.classes), s));
+            body += &time_and_room(&time, &shown_room(c, s), &shown_name(c, app.agenda.as_ref().map_or(&[], |a| &a.classes), s), phase == Phase::Ongoing);
             if phase == Phase::Ongoing {
                 body += &progress_bar(progress, color);
             }
@@ -980,7 +987,7 @@ impl App {
         if inst.is_dial() {
             let mut fb = render_strip(self, inst);
             if let Some(c)=screen(self,inst).leading() && let Some(color)=day_color(c,&inst.settings){fb["value"]["color"]=json!(color);}
-            if self.stale(){fb["title"]=json!({"value":"Stale timetable","color":"#ff735a"});}
+            if self.stale(){fb["title"]=json!({"value":tr(inst.fi(),"Stale timetable","Vanha lukujärjestys"),"color":"#ff735a"});}
             let sig = fb.to_string();
             if sig != inst.last_render {
                 self.deck.set_feedback(&inst.context, fb);
@@ -1719,6 +1726,45 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_progress_bar_is_not_covered() {
+        let num = |tag: &str, k: &str| -> f64 { tag.split_once(&format!(" {k}=\"")).unwrap().1.split('"').next().unwrap().parse().unwrap() };
+        for name in ["Yhteiskuntatieteellinen tutkimusmenetelmä", "Psychology", "Kemia"] {
+            for (stale, settings) in [false, true].into_iter().flat_map(|f| {
+                [json!({}), json!({"room": "hidden"}), json!({"name": "full"}), json!({"large": "name"}), json!({"large": "name", "room": "hidden"})].map(|m| (f, m))
+            }) {
+                let (deck, _sent) = Deck::unconnected();
+                let start = now_ts() - 1800;
+                let classes = vec![Class { title: name.into(), room: "AGO sh250".into(), ..class(start, start + 3600) }];
+                let mut app = App { deck, jobs: mpsc::channel().0, instances: HashMap::new(), agenda: Some(Agenda { has_source: true, classes, last_error: stale.then(|| "offline".into()) }), error: None, reads: 0, last_fetch: None, last_source: None, woke_at: None, waiting: Vec::new(), menus: Vec::new() };
+                app.handle_deck(json!({"event": "willAppear", "context": "k", "payload": {"controller": "Keypad", "settings": settings}}));
+                let svg = render_key(&app, &app.instances["k"]);
+                check(&svg, stale.then(|| badge_place(&app, &app.instances["k"])), &format!("{name}, {settings}"));
+                // Inside the frame, whose inner edge is at 5.5 and 138.5.
+                let bar = svg.split("<rect").find(|t| t.contains("#37474f")).expect("no bar");
+                assert!(num(bar, "x") > 5.5 && num(bar, "x") + num(bar, "width") < 138.5 && num(bar, "y") + num(bar, "height") < 138.5, "{bar}");
+                // And under the text, with the parts of its letters that go below the line.
+                for t in svg.split("<text").skip(1) {
+                    assert!(num(t, "y") + num(t, "font-size") * 0.2 <= num(bar, "y"), "{t}, {settings}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn colours_are_the_shared_ones() {
+        for (old, new) in [("#ffb64d", "#ffbf56"), ("#56caff", "#60bfff"), ("#72deaa", "#6bdcca"), ("#c7a6ff", "#c2a2ff"), ("#ffffff", "#f4f7ff"), ("#ff716c", "#ff716c"), ("off", "off")] {
+            assert_eq!(shared_colour(old), new);
+            assert_eq!(shared_colour(new), new);
+        }
+        // What the page offers, and the usual ones here, are in it.
+        let page = include_str!("../dev.deckplugins.nextclass.sdPlugin/pi/nextclass.html");
+        for (id, usual) in [("today", "#ffbf56"), ("tomorrow", "#60bfff"), ("soon", "#ff716c"), ("ongoing", "#6bdcca")] {
+            let list = page.split(&format!("id=\"{id}\">")).nth(1).unwrap().split("</select>").next().unwrap();
+            assert!(list.contains(&format!("value=\"{usual}\" selected")), "{id}");
         }
     }
 

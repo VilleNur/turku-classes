@@ -13,7 +13,7 @@ Everything else in this repository only shows its answers:
 
 `linux/install.sh` and `android/build.sh` build it. They read its `--json` output, so after changing that or the names of
 its files, check all three. `todayclasses help` lists the commands. In that output, `days` has every
-calendar's classes and `mine_days` only the user's own; the countdown, the reminders and the Stream Deck key use the second.
+calendar's classes and `mine_days` only the user's own, without cancelled and all-day ones; the countdown, the reminders and the Stream Deck key use the second.
 `schedule` is there only with `--schedule`: every day of the week view, also empty ones and finished classes. It begins `--from` so many days from today, or with `--from next` from the first day that has classes if the days from today have none (`from` tells where). `next` is the first day with classes from today on, `later` the first one after the days shown. A class has `change` if it changed in the last week, and `important` if the user marked it. With `--hidden`, `days` and `schedule` have hidden classes too, marked `hidden` with `class_hidden` or `course_hidden`. `hidden` lists every hidden course and class that is not over; `mine_days` never does.
 
 ## Development

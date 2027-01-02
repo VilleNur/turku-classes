@@ -37,6 +37,12 @@ else
     kpackagetool6 -t Plasma/Applet -i plasmoid
 fi
 
+command -v notify-send >/dev/null || cat <<'MSG'
+
+Note: notify-send is missing, so reminders and notices of timetable changes can't be shown.
+      It is in the package libnotify (on Debian and Ubuntu libnotify-bin).
+MSG
+
 cat <<'MSG'
 
 Done.

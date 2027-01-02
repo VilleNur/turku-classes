@@ -243,7 +243,7 @@ private fun AgendaScreen(open: String?, setOpen: (String?) -> Unit, showHidden: 
             error = attempt { load(offline = true) }
             busy = false
             // Beside the timetable, which is still there.
-            if (problem != null) snackbar.showSnackbar(problem.replaceFirstChar { it.uppercase() }, withDismissAction = true)
+            if (problem != null) snackbar.showSnackbar(problem, withDismissAction = true)
         }
     }
     /** Makes a small change and says what went wrong, or [done] with a way back. */
@@ -756,11 +756,11 @@ private fun CourseDialog(close: () -> Unit, add: (String, Offering) -> Unit) {
     )
 }
 
-/** Runs [block]; returns what went wrong, or null. */
+/** Runs [block]; returns what went wrong, as a sentence, or null. */
 internal suspend fun attempt(block: suspend () -> Unit): String? = try {
     block(); null
 } catch (e: CoreError) {
-    e.message
+    e.message?.replaceFirstChar(Char::uppercase)
 }
 
 private fun updated(ts: Long): String {

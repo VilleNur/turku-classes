@@ -27,7 +27,7 @@ It reads the same timetable as the Vartti widget by running `todayclasses agenda
 as *My classes*. Hidden and added courses carry over, and the timetable still refreshes itself every 15 minutes. The calendar link is set in Vartti. When there is nothing to show (no link, no upcoming classes, or
 Vartti not installed), the key shows only the logo (the orange). Its settings say why.
 
-- **First view:** the next class, with its start and room large and the course name small. The top line has the day, *Mon 11.1.* from a week ahead, and counts down when the class is near: *in 25 min*, then *Now · 45 min left* with a progress bar.
+- **First view:** the next class, with its start and room large and the course name small. The top line has the day, *Mon 11.1.* from a week ahead, and counts down when the class is near: *in 25 min*, then *Now · 45 min left* with a progress bar at the bottom.
 - **Press the key:** the whole day of that class, or what is left of it, with the number of classes on the top line. With one or two classes there is space for the names too, and with six or more the last line counts the rest. Press again to go back.
 - **Hold the key:** the next day that has classes, and the one after that if you hold again, up to five such days. Holding works after 0.6 s, before you let go. The first view comes back after 20 s.
 - **Colours:** amber for today, blue for tomorrow, coral when the class starts soon (15 minutes, unless you choose otherwise), mint during the class and light blue for later days.

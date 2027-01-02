@@ -364,7 +364,7 @@ pub fn http_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(25)))
         .https_only(true) // also after a redirect
-        .user_agent(concat!("TurkuClasses/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Vartti/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 }
