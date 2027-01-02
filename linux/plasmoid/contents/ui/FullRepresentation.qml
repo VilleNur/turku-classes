@@ -37,6 +37,8 @@ ColumnLayout {
     readonly property bool ready: !root.errorText && !root.needsSetup && root.agenda !== null
     readonly property alias week: weekView
     readonly property bool showWeek: timetable && root.weekView
+    // On the desktop the week has only one row above it, when there is room for its dates, its notice and all the buttons.
+    readonly property bool oneRow: root.onDesktop && root.weekView && ready && width >= Kirigami.Units.gridUnit * (14 + 16 * zoom)
     readonly property bool showList: timetable && !root.weekView && root.shownDays.length > 0
     readonly property real timetableHeight: ready && root.weekView ? weekView.wantedHeight
         : ready && root.shownDays.length > 0 ? agendaColumn.implicitHeight : Math.max(Kirigami.Units.gridUnit * 9, messageHeight)
@@ -159,15 +161,29 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 0
 
-            PlasmaComponents3.Label {
-                Layout.fillWidth: true
+            RowLayout {
                 visible: root.onDesktop
-                // In the week, the band already says how far the next class is.
-                text: root.weekView && root.nextItem && root.ownDays[0].far ? i18n("Next: %1", root.nameOf(root.nextItem)) : root.headline
-                textFormat: Text.PlainText
-                font.bold: true
-                font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom * 1.1
-                elide: Text.ElideRight
+                spacing: Kirigami.Units.largeSpacing
+
+                PlasmaComponents3.Label {
+                    Layout.leftMargin: Kirigami.Units.smallSpacing
+                    visible: full.oneRow && full.showWeek
+                    text: weekView.dates
+                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom * 1.1
+                    color: root.weekOffset > 0 ? root.farColor : Kirigami.Theme.textColor
+                }
+                PlasmaComponents3.Label {
+                    // How far the first class is says more than its name, which is right below.
+                    readonly property string notice: full.oneRow && full.showWeek ? weekView.notice : ""
+                    Layout.fillWidth: true
+                    // In the week, its notice already says how far the next class is.
+                    text: full.oneRow ? notice || root.barTitle : (root.weekView && root.nextItem && root.ownDays[0].far ? i18n("Next: %1", root.nameOf(root.nextItem)) : root.headline)
+                    textFormat: Text.PlainText
+                    font.bold: true
+                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * full.zoom * 1.1
+                    color: notice ? root.farColor : Kirigami.Theme.textColor
+                    elide: Text.ElideRight
+                }
             }
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
@@ -179,7 +195,8 @@ ColumnLayout {
                         return i18n("Could not update: %1", root.refreshError);
                     if (root.warning)
                         return root.warning + ".";
-                    return root.updatedAt ? i18n("Updated %1", root.updatedAt) : "";
+                    // In one row it is in the hover text of the refresh button.
+                    return root.updatedAt && !full.oneRow ? i18n("Updated %1", root.updatedAt) : "";
                 }
                 textFormat: Text.PlainText
                 color: root.refreshError || root.warning ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
@@ -188,6 +205,23 @@ ColumnLayout {
                 wrapMode: root.refreshError || root.warning ? Text.Wrap : Text.NoWrap
                 maximumLineCount: 3
             }
+        }
+
+        PlasmaComponents3.ToolButton {
+            Layout.alignment: Qt.AlignTop
+            visible: full.oneRow && full.showWeek && weekView.canJumpBack
+            icon.name: "go-jump-today"
+            onClicked: root.showWeekStart()
+            display: QQC2.AbstractButton.IconOnly
+            text: weekView.jumpText
+            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.visible: hovered
+            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+        WeekArrows {
+            Layout.alignment: Qt.AlignTop
+            visible: full.oneRow && full.showWeek
+            week: weekView
         }
 
         // Only there when something is hidden.
@@ -241,7 +275,7 @@ ColumnLayout {
             onClicked: root.refreshNow()
             display: QQC2.AbstractButton.IconOnly
             text: i18n("Refresh timetable")
-            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.text: full.oneRow && root.updatedAt ? text + "\n" + i18n("Updated %1", root.updatedAt) : text
             PlasmaComponents3.ToolTip.visible: hovered
             PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
@@ -302,7 +336,7 @@ ColumnLayout {
             anchors.fill: parent
             visible: full.showWeek
             zoom: full.zoom
-            navInBar: root.onPanel
+            navInBar: root.onPanel || full.oneRow
             onOpened: (item, day) => full.open(item, day)
         }
 

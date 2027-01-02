@@ -81,7 +81,7 @@ fits. Classes at the same time are side by side, and their day is wider than the
 - **Free hours between classes:** two hours or more that are free on all the days shown are a narrow band, *12–14 · no classes*,
   so that the classes get more room. Click it to open those hours, and again to condense them. Or like other hours.
 
-The arrows go to later days and back. In the pop-up of a panel they are in the top bar, with the dates, and elsewhere above the days. From two steps ahead, a button beside them goes straight back to the first ones: **Today**, or
+The arrows go to later days and back. In the pop-up of a panel, and in a wide widget on the desktop, they are in the top bar with the dates, and elsewhere above the days. From two steps ahead, a button beside them goes straight back to the first ones: **Today**, or
 **Back to 11.1.** when the week opened on later days. Days without classes tell when the next one is, with a button that goes there.
 Today's finished classes stay, but fainter, and a red line shows the time now. The days are columns, or below each other
 in a narrow widget: make it wider for columns. The tray's pop-up can be made larger by dragging its edge, but its size is shared by all tray icons.

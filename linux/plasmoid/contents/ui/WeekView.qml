@@ -11,7 +11,7 @@ ColumnLayout {
     id: week
 
     property real zoom: 1
-    // On a panel, the dates and the arrows are in the pop-up's own bar.
+    // On a panel and on a wide desktop widget, the dates and the arrows are in the bar above.
     property bool navInBar: false
     readonly property var self: week
     signal opened(var item, var day)
